@@ -11,13 +11,20 @@ export const GEMINI_MODELS = [
 /** A picture or a recording, as base64. */
 export type Media = { type: "image" | "audio"; data: string; mime_type: string };
 
-export type Prompt = { system: string; input: string; schema?: Record<string, unknown>; media?: Media };
+export type Prompt = {
+  system: string;
+  input: string;
+  schema?: Record<string, unknown>;
+  media?: Media;
+  /** Worth a second or two of thought, for answers that have to be right rather than instant. */
+  think?: boolean;
+};
 
 const URL = "https://generativelanguage.googleapis.com/v1beta/interactions?alt=sse";
 
-/** Streams one answer. Minimal thinking and no server-side storage: this is for short, fast answers. */
+/** Streams one answer. Little thinking and no server-side storage: this is for short, fast answers. */
 export async function geminiGenerate(
-  { system, input, schema, media }: Prompt,
+  { system, input, schema, media, think }: Prompt,
   config: { key: string; model: string },
   { signal, onPartial }: RunOptions = {},
 ): Promise<string> {
@@ -32,7 +39,7 @@ export async function geminiGenerate(
       input: media ? [media, { type: "text", text: input }] : input,
       stream: true,
       store: false,
-      generation_config: { thinking_level: "minimal" },
+      generation_config: { thinking_level: think ? "medium" : "minimal" },
       ...(schema ? { response_format: { type: "text", mime_type: "application/json", schema } } : {}),
     }),
     signal,

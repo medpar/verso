@@ -45,7 +45,7 @@ You write on one side, and the other side is already there.<br>Free, in your bro
 
 **Not every bank holds money.** A single word shows what it can mean. With a Gemini key, each meaning comes with an example.
 
-<img src="site/img/word.webp" width="900" alt="The Spanish word banco with its meanings in English: bank, bench, pew and school of fish.">
+<img src="site/img/word.webp" width="900" alt="The Spanish word banco with its meanings in English, each with an example.">
 
 **The text in your photo, translated in its place.**
 
@@ -81,7 +81,7 @@ Every action has one letter. While you write, hold <kbd>Control</kbd> on a Mac o
 
 <img src="site/img/speed.svg" width="900" alt="After the last key, a draft from this device appears first, and the best engine replaces it after a pause.">
 
-<sub>The draft takes 2 to 45 ms for each finished word, measured from Spanish to English in Brave on a Mac, with the model already loaded. The first translation after opening the page takes 0.8 s.</sub>
+<sub>The draft takes 2 to 45 ms for each finished word, measured from Spanish to English in Brave on a Mac, with the model already loaded. The first translation after opening the page takes 0.8 s. Gemini then answered in 0.4 to 1.3 s on its free plan.</sub>
 
 <img src="site/img/privacy.svg" width="900" alt="Your browser holds the on-device engine, your history, your settings and your keys. Text goes straight to Gemini, Google and Cohere, and to DeepL through a relay that keeps nothing.">
 
@@ -91,7 +91,7 @@ DeepL does not accept requests from web pages, so those pass through a small fun
 
 |                    | Good for                                                                                       | What it needs                                                          |
 | ------------------ | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| **Gemini**         | Context, tone and your instructions. Also does the rewriting, meanings, pictures and dictation | A free key                                                             |
+| **Gemini**         | Context, tone and your instructions. Also does the rewriting, meanings, pictures and dictation | A free key. Verso stays under its 15 requests a minute                 |
 | **DeepL**          | Natural European languages                                                                     | A key. The free one covers 500,000 characters or more a month          |
 | **Google**         | Every language                                                                                 | Nothing. It pauses when used a lot, and a Google Cloud key avoids that |
 | **Cohere**         | Command A Translate, a model made only for translation                                         | A key. The free one allows 1,000 calls a month                         |

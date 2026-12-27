@@ -50,6 +50,8 @@ CI runs `check`, `build` and `e2e`. Vercel publishes the app and GitHub Pages pu
 - When an engine fails, the next one continues. Throw an `EngineError` with the right `kind` and a sentence that says what to do.
 - Every request takes the `AbortSignal` it is given. The next key press cancels the last request.
 - Google without a key is an unofficial door that closes after too many requests. Keep its pause of 30 minutes after a refusal, and never call it from tests or scripts.
+- The free plan of Gemini allows 15 requests a minute. A text costs two at most: its translation, and one for all the other languages. `limits.ts` counts them, and nothing automatic may use the last ones.
+- `race.ts` starts the next engine when one fails or stays silent for 2.5 s. The on-device engine only steps in after a failure, because its draft is already on the page.
 - Do not send Gemini an `Api-Revision` header: browsers then block the request.
 - The free Cohere key allows 1,000 calls a month, so it only runs when asked.
 

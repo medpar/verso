@@ -1,7 +1,7 @@
 import type { Sense } from "./dictionary";
 import { assist, type RunOptions } from "./engines";
 import { TONES } from "./engines/prompt";
-import { languageName } from "./languages";
+import { languageName, sameLanguage } from "./languages";
 import { settings } from "./settings";
 import type { Range } from "./text";
 
@@ -167,17 +167,20 @@ export function explain(
   before: Turn[],
   options: RunOptions,
 ): Promise<string> {
+  // The side the person needs help with is the one that is not in their own language.
+  const foreign = sameLanguage(to, settings.notesLanguage) ? from : to;
   const talk = before.map((t) => `Question: ${t.question}\nAnswer: ${t.answer}`).join("\n\n");
   return assist(
     {
       system: [
-        `You explain translations to someone who is learning. Answer in ${notes()}, in plain text without Markdown, in at most 90 words.`,
+        `You explain translations to someone who speaks ${notes()} and is learning ${languageName(foreign)}. Answer in ${notes()}, in plain text without Markdown, in at most 90 words.`,
         "Be concrete: quote the words you talk about. No greetings and no closing remarks.",
         question
           ? "Answer the question about the translation."
-          : "Explain what is worth knowing about it: idioms, word choices, register, false friends or grammar that a learner would miss. Skip the obvious.",
+          : `Explain what is worth knowing about the ${languageName(foreign)} text: what its idioms and word choices convey, its register, other natural ways to say it and when they fit. Do not explain ${notes()} to them. Skip the obvious.`,
       ].join("\n"),
       input: `${languageName(from)}:\n${source}\n\n${languageName(to)}:\n${text}${talk ? `\n\n${talk}` : ""}${question ? `\n\nQuestion: ${question}` : ""}`,
+      think: true,
     },
     options,
   );
