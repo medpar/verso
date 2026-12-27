@@ -4,6 +4,8 @@ import { geminiGenerate } from "../src/lib/engines/gemini";
 import { cohereGenerate } from "../src/lib/engines/cohere";
 import { googleRests, googleTranslate } from "../src/lib/engines/google";
 import { translationInstructions } from "../src/lib/engines/prompt";
+import { assist, canAssist, online, usable } from "../src/lib/engines";
+import { setSettings } from "../src/lib/settings";
 import * as deepl from "../api/deepl";
 
 const store = new Map<string, string>();
@@ -107,4 +109,15 @@ test("the DeepL proxy only passes on what it should", async () => {
   expect((await call("/v2/translate", { "sec-fetch-site": "cross-site" })).status).toBe(403);
   expect((await call("/v2/translate", { "x-deepl-key": "" })).status).toBe(401);
   expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+test("an engine that is off gets nothing, even with its key saved", async () => {
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  setSettings("keys", { gemini: "k", cohere: "k", deepl: "k", google: "" });
+  expect([canAssist(), online()]).toEqual([true, true]);
+  setSettings("engines", (e) => e.id !== "device", "mode", "off");
+  expect([canAssist(), online(), usable("es", "en")]).toEqual([false, false, []]);
+  await expect(assist({ system: "", input: "banco" })).rejects.toThrow("Set it up");
+  expect(fetch).not.toHaveBeenCalled();
 });

@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 330" role="img" aria-label="Your browser holds the on-device engine, your history, your settings and your keys. It talks to Gemini, Google and Cohere directly, and to DeepL through a relay that keeps nothing.">
+  <style>
+    .p { font: 17px Quattro, ui-monospace, Menlo, monospace; fill: #1a1a1a }
+    .p .soft { fill: #6e6e6e }
+    .p .line { stroke: #b9b9b9 }
+    .p .on { stroke: #00b4f0 }
+    .p path { fill: none; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round }
+    .p .b { font-weight: 700 }
+    @media (prefers-color-scheme: dark) {
+      .p { fill: #dedede }
+      .p .soft { fill: #969696 }
+      .p .line { stroke: #565656 }
+    }
+  </style>
+  <g class="p">
+    <path class="on" d="M2 22v286" />
+    <text class="b" x="24" y="38">Your browser</text>
+    <text x="24" y="92">The on-device engine</text>
+    <text class="soft" x="24" y="118">works with no connection</text>
+    <text x="24" y="166">Your history and what you save</text>
+    <text x="24" y="214">Your settings</text>
+    <text x="24" y="262">Your keys</text>
+    <text class="soft" x="24" y="288">each goes only to its own engine</text>
+    <path class="line" d="M400 86h392m-12-9 12 9-12 9" />
+    <text class="soft" x="400" y="68">the text, straight to the engine</text>
+    <text x="818" y="68">Gemini</text>
+    <text x="818" y="94">Google</text>
+    <text x="818" y="120">Cohere</text>
+    <path class="line" d="M400 214h112m-12-9 12 9-12 9M680 214h112m-12-9 12 9-12 9" />
+    <text x="536" y="210">A relay</text>
+    <text class="soft" x="536" y="236">keeps nothing</text>
+    <text x="818" y="220">DeepL</text>
+    <text class="soft" x="400" y="302">An engine that is off gets nothing.</text>
+  </g>
+</svg>

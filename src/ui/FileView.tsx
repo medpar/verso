@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { detectLanguage, deviceSupports } from "../lib/device";
 import { documentEngines, extensionOf, plainText, readDocument, translateSegments, type Doc } from "../lib/documents";
-import { ENGINE_NAMES, isAbort, type EngineId } from "../lib/engines";
+import { ENGINE_NAMES, isAbort, turnedOn, type EngineId } from "../lib/engines";
 import { DEEPL_DOCUMENTS, deeplDocument } from "../lib/engines/deepl";
 import { paint, readImage, toBlob, toCanvas, type Block } from "../lib/image";
 import { bcp47, direction, languageName, sameLanguage, shortName } from "../lib/languages";
@@ -100,7 +100,7 @@ export function FileView(props: { file: File }) {
     });
 
   const canKeepLayout = () =>
-    !!settings.keys.deepl && DEEPL_DOCUMENTS.includes(extensionOf(file.name)) && file.size < 4_000_000;
+    turnedOn("deepl") && DEEPL_DOCUMENTS.includes(extensionOf(file.name)) && file.size < 4_000_000;
   const keepLayout = () =>
     start(async (signal) => {
       const blob = await deeplDocument(
@@ -127,7 +127,7 @@ export function FileView(props: { file: File }) {
       const blocks: Block[] = await readImage(canvas, target, setStep, signal);
       if (signal.aborted) return;
       if (!blocks.length) throw new Error("There is no text in this picture that Verso can read.");
-      setEngine(settings.keys.gemini ? "gemini" : "device");
+      setEngine(turnedOn("gemini") ? "gemini" : "device");
       const result = paint(canvas, blocks);
       setPainted(result);
       setRows(blocks.map((b) => ({ source: b.text, text: b.translation })));

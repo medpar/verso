@@ -29,6 +29,12 @@ export const KEY_PAGES: Record<KeyedEngine, string> = {
 /** Google and the on-device engine work without a key. */
 export const hasKey = (id: EngineId) => id === "device" || id === "google" || !!settings.keys[id];
 
+/** Switched on and with what it needs. An engine that is off gets nothing at all, not even a word to look up. */
+export const turnedOn = (id: EngineId) => hasKey(id) && settings.engines.some((e) => e.id === id && e.mode !== "off");
+
+/** False when the person keeps everything on this device. */
+export const online = () => settings.engines.some(({ id }) => id !== "device" && turnedOn(id));
+
 export function supports(id: EngineId, from: string, to: string): boolean {
   if (id === "deepl") return deeplSupports(to) && deeplSupports(from) && baseCode(from) !== baseCode(to);
   if (id === "cohere") return cohereLanguages(settings.cohereModel).includes(baseCode(to));
@@ -39,7 +45,7 @@ export function supports(id: EngineId, from: string, to: string): boolean {
 /** Engines that can do this direction right now, best first. `mode` narrows them to the ones that run as you type. */
 export const usable = (from: string, to: string, mode?: "live"): EngineId[] =>
   settings.engines
-    .filter(({ id, mode: m }) => m !== "off" && (!mode || m === mode) && hasKey(id) && supports(id, from, to))
+    .filter(({ id, mode: m }) => (!mode || m === mode) && turnedOn(id) && supports(id, from, to))
     .map(({ id }) => id)
     .filter((id) =>
       id === "device" ? deviceReady(from, to) : id !== "google" || settings.keys.google || !googleRests(),
@@ -89,18 +95,16 @@ function tidy(output: string, source: string): string {
   return `${lead}${output.trim()}${trail}`;
 }
 
-export const canAssist = () => !!(settings.keys.gemini || settings.keys.cohere);
+export const canAssist = () => turnedOn("gemini") || turnedOn("cohere");
 
 /** Runs a language-model task (options, rewrites, explanations) on Gemini, or on Cohere when Gemini is missing or fails. */
 export async function assist(prompt: Prompt, options: RunOptions = {}): Promise<string> {
-  const { gemini, cohere } = settings.keys;
-  const onCohere = () => cohereGenerate(prompt, { key: cohere, model: COHERE_ASSISTANT_MODEL }, options);
+  const gemini = turnedOn("gemini") && settings.keys.gemini;
+  const cohere = turnedOn("cohere") && settings.keys.cohere;
+  const onCohere = () => cohereGenerate(prompt, { key: settings.keys.cohere, model: COHERE_ASSISTANT_MODEL }, options);
   if (!gemini) {
     if (cohere && !prompt.media) return onCohere();
-    throw new EngineError(
-      `This needs a ${prompt.media ? "Gemini" : "Gemini or Cohere"} key. Add one in settings.`,
-      "key",
-    );
+    throw new EngineError(`This needs ${prompt.media ? "Gemini" : "Gemini or Cohere"}. Set it up in settings.`, "key");
   }
   try {
     return await geminiGenerate(prompt, { key: gemini, model: settings.geminiModel }, options);

@@ -68,7 +68,7 @@ const ABOUT: Record<EngineId, string> = {
   google:
     "Every language. Works without a key, but Google may pause it for a while when it is used a lot. A Google Cloud key avoids that.",
   device:
-    "Mozilla’s models from Firefox, running in this browser. Instant, works offline, and the text never leaves your computer.",
+    "Mozilla’s models from Firefox, running in this browser. Instant, and works offline. With the others off, your text never leaves your computer.",
 };
 
 /** One sentence through an engine, to see that its key works. */

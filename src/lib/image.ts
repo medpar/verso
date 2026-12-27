@@ -1,11 +1,10 @@
-import { assist } from "./engines";
+import { assist, translateMany, turnedOn } from "./engines";
 import { objectsIn } from "./assist";
 import { baseCode, languageName } from "./languages";
 import { settings } from "./settings";
 import { toBase64 } from "./speech";
 import { deviceSupports } from "./device";
 import { documentEngines } from "./documents";
-import { translateMany } from "./engines";
 import { detectLanguage } from "./device";
 import { shared } from "./translator";
 
@@ -40,7 +39,7 @@ export function readImage(
   onProgress: (message: string) => void,
   signal: AbortSignal,
 ): Promise<Block[]> {
-  return settings.keys.gemini ? withGemini(picture, to, signal) : onDevice(picture, to, onProgress, signal);
+  return turnedOn("gemini") ? withGemini(picture, to, signal) : onDevice(picture, to, onProgress, signal);
 }
 
 async function withGemini(picture: HTMLCanvasElement, to: string, signal: AbortSignal): Promise<Block[]> {

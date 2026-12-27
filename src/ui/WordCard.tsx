@@ -1,7 +1,7 @@
 import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { wordCard } from "../lib/assist";
 import { senses, type Sense } from "../lib/dictionary";
-import { canAssist } from "../lib/engines";
+import { canAssist, online } from "../lib/engines";
 import { bcp47 } from "../lib/languages";
 import { settings } from "../lib/settings";
 import { from, isWord, replaceResult, result, source, to } from "../lib/translator";
@@ -43,7 +43,7 @@ export function WordCard() {
           return keep(
             google.slice(0, 6).map((d) => ({ pos: d.pos, word: d.word, note: d.back.slice(0, 4).join(", ") })),
           );
-        if (!/\s/.test(about.source.trim())) keep(await senses(about.source.trim(), about.from, about.to));
+        if (online() && !/\s/.test(about.source.trim())) keep(await senses(about.source.trim(), about.from, about.to));
       }, 500);
       signal.addEventListener("abort", () => clearTimeout(wait));
     }),

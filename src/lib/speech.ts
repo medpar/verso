@@ -1,5 +1,6 @@
 import { createSignal } from "solid-js";
 import { transcribe } from "./assist";
+import { turnedOn } from "./engines";
 import { baseCode, bcp47 } from "./languages";
 import { settings } from "./settings";
 import type { Range } from "./text";
@@ -93,7 +94,7 @@ type Recognition = EventTarget & {
 export async function dictate(language: string, onText: (text: string) => void, onError: (message: string) => void) {
   if (listening()) return finish?.();
   try {
-    if (settings.keys.gemini) await record(onText, onError);
+    if (turnedOn("gemini")) await record(onText, onError);
     else recognise(language, onText, onError);
   } catch {
     setListening(false);

@@ -50,8 +50,8 @@ const smart = (run: () => void) => () =>
   canAssist()
     ? run()
     : setNotice({
-        text: "This needs a Gemini or Cohere key.",
-        action: { label: "Add one", run: () => setView("settings") },
+        text: "This needs Gemini or Cohere.",
+        action: { label: "Set it up", run: () => setView("settings") },
       });
 const toggle = (next: Parameters<typeof setPanel>[0] & object) => () =>
   setPanel((now) => (now?.kind === (next as { kind: string }).kind ? undefined : (next as ReturnType<typeof panel>)));
