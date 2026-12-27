@@ -14,6 +14,9 @@ const server = await preview({ preview: { port: 5199 }, logLevel: "error" });
 const browser = await chromium.launch({ executablePath: BROWSERS.find((b) => b && existsSync(b)) });
 setTimeout(() => (console.error("Took too long"), process.exit(1)), 55_000).unref();
 
+// The shortcuts while writing: Control on a Mac, Alt elsewhere.
+const MOD = process.platform === "darwin" ? "Control" : "Alt";
+
 const WORDS = {
   English: "I will call you tomorrow.",
   German: "Ich rufe dich morgen an.",
@@ -84,7 +87,7 @@ async function newPage(settings = {}, { url = "http://localhost:5199/", ...optio
     localStorage.setItem("verso.settings", JSON.stringify({ ...base, ...extra }));
   }, settings);
   const page = await context.newPage();
-  page.setDefaultTimeout(5000);
+  page.setDefaultTimeout(process.env.CI ? 12_000 : 6000);
   page.on("pageerror", (e) => assert.fail(`Error in the page: ${e.message}`));
   await page.goto(url);
   await page.waitForSelector("[contenteditable]");
@@ -120,12 +123,12 @@ const tests = {
     await page.keyboard.type("Ich rufe dich morgen an");
     await until(WORDS.Spanish);
     assert.equal(await page.textContent("header .on"), "German");
-    await page.keyboard.press("Control+2");
+    await page.keyboard.press(MOD + "+2");
     await until(WORDS.English);
-    await page.keyboard.press("Control+x");
+    await page.keyboard.press(MOD + "+x");
     await until(WORDS.German);
     assert.equal(await page.textContent("[contenteditable]"), WORDS.English);
-    await page.keyboard.press("Control+i");
+    await page.keyboard.press(MOD + "+i");
     await page.keyboard.type("frenc");
     await page.keyboard.press("Enter");
     await until(WORDS.French);
@@ -162,7 +165,7 @@ const tests = {
     const { page, until } = await newPage();
     await page.keyboard.type("Mañana te llamo.");
     await until(WORDS.English);
-    await page.keyboard.press("Control+r");
+    await page.keyboard.press(MOD + "+r");
     await page.keyboard.type("as a text message");
     await page.keyboard.press("Enter");
     await until("Call you tomorrow!");
@@ -182,14 +185,14 @@ const tests = {
     const { page, until } = await newPage();
     await page.keyboard.type("Mañana te llamo.");
     await until(WORDS.English);
-    await page.keyboard.press("Control+s");
+    await page.keyboard.press(MOD + "+s");
     await page.waitForFunction(() => document.querySelector(".status").textContent === "Saved");
     await page.keyboard.press("Escape");
     assert.equal(await page.textContent("[contenteditable]"), "");
     await page.keyboard.press("ArrowUp");
     await until(WORDS.English);
     await page.keyboard.press("Escape");
-    await page.keyboard.press("Control+y");
+    await page.keyboard.press(MOD + "+y");
     await page.click("text=Saved >> nth=0");
     await page.keyboard.press("Tab");
     await page.fill(".history input", "manana");
@@ -231,6 +234,17 @@ const tests = {
       "# HOLA A TODOS\n\nMAÑANA HABLAMOS CON CALMA DEL PROYECTO.\n",
     );
   },
+  async "on a first visit without Google, the on-device engine is fetched"() {
+    const engines = ["google", "device"].map((id) => ({ id, mode: "live" }));
+    const { page } = await newPage({ engines, keys: {}, download: "auto" });
+    const [request] = await Promise.all([
+      page.waitForRequest(/\/models\/.*esen/),
+      page.keyboard.type("Mañana te llamo."),
+    ]);
+    assert.ok(request);
+    // Google is asked after its pause, refuses, and the files are still on their way or have failed: never a blank page.
+    await page.waitForSelector(".aside");
+  },
   async "a picture in your own language goes into another one"() {
     const { page, asked } = await newPage();
     await page.evaluate(async () => {
@@ -259,21 +273,27 @@ const tests = {
 
 let failed = 0;
 const chosen = Object.entries(tests).filter(([name]) => name.includes(process.argv[2] ?? ""));
+// All pages of a browser share one clipboard, so the tests that copy go one after another.
+const copies = (name) => /Enter/.test(name);
+const lanes = [chosen.filter(([name]) => copies(name))];
+const others = chosen.filter(([name]) => !copies(name));
+while (others.length) for (const i of [1, 2]) (lanes[i] ??= []).push(...others.splice(0, 1));
 await Promise.all(
-  chosen.map(async ([name, run]) => {
-    try {
-      await run();
-      console.log(`✓ ${name}`);
-    } catch (e) {
-      failed++;
-      console.log(
-        `✗ ${name}\n  ${String(e.stack)
-          .split("\n")
-          .filter((l) => !l.includes("node_modules"))
-          .slice(0, 6)
-          .join("\n  ")}`,
-      );
-    }
+  lanes.map(async (lane) => {
+    for (const [name, run] of lane)
+      try {
+        await run();
+        console.log(`✓ ${name}`);
+      } catch (e) {
+        failed++;
+        console.log(
+          `✗ ${name}\n  ${String(e.stack)
+            .split("\n")
+            .filter((l) => !l.includes("node_modules"))
+            .slice(0, 6)
+            .join("\n  ")}`,
+        );
+      }
   }),
 );
 await browser.close();

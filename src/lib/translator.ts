@@ -12,7 +12,7 @@ import {
   storedKnown,
 } from "./device";
 import { pairsFor } from "./device/codes";
-import { ENGINE_NAMES, isAbort, translateWith, usable, type EngineId, type Translation } from "./engines";
+import { ENGINE_NAMES, isAbort, translateWith, turnedOn, usable, type EngineId, type Translation } from "./engines";
 import { googleRests } from "./engines/google";
 import { baseCode, sameLanguage, shortName } from "./languages";
 import { glossary, setSettings, settings } from "./settings";
@@ -222,6 +222,7 @@ export function update(now = false): void {
   if (order[0] === "device") return;
   if (!order.length) return void missing(a, b);
   setWorking(true);
+  prepare();
   const pause = now ? 0 : order[0] === "google" && !settings.keys.google ? PAUSE_GOOGLE : PAUSE;
   finalTimer = setTimeout(() => void final(text, a, b, order, signal), pause);
 }
@@ -259,6 +260,11 @@ async function final(text: string, a: string, b: string, order: EngineId[], sign
       if (isAbort(e) || signal.aborted) return;
       problems.push(e instanceof Error ? e.message : String(e));
     }
+  }
+  // On a first visit the on-device engine is not here yet. Fetching it is better than an error.
+  if (result()?.source !== text && canFetch(a, b)) {
+    setWorking(false);
+    return fetchLanguage(a, b, settings.download === "auto");
   }
   fail(new Error(problems[0]));
 }
@@ -321,8 +327,7 @@ async function missing(a: string, b: string): Promise<void> {
     await refreshStored();
     return update(true);
   }
-  const device = settings.engines.some((e) => e.id === "device" && e.mode !== "off") && deviceSupports(a, b);
-  if (device) return fetchLanguage(a, b, settings.download === "auto");
+  if (canFetch(a, b)) return fetchLanguage(a, b, settings.download === "auto");
   done?.resolve();
   setNotice({
     text:
@@ -330,15 +335,17 @@ async function missing(a: string, b: string): Promise<void> {
   });
 }
 
+const canFetch = (a: string, b: string) => turnedOn("device") && deviceSupports(a, b) && !deviceReady(a, b);
+
 async function fetchLanguage(a: string, b: string, now: boolean): Promise<void> {
   const names = `${shortName(a)} and ${shortName(b)}`;
   const run = async () => {
     setNotice(undefined);
     try {
       await deviceDownload(a, b);
-      if (source().trim() && from() === a && to() === b && !result()) update(true);
+      if (source().trim() && from() === a && to() === b && result()?.source !== source()) update(true);
     } catch (e) {
-      if (!result()) fail(e);
+      if (result()?.source !== source()) fail(e);
     }
   };
   if (now) return run();
@@ -401,19 +408,13 @@ async function showOthers(quick: boolean, signal: AbortSignal): Promise<void> {
 
 /** Gets the on-device engine for the languages in use, so the next text has an instant draft. */
 function prepare(): void {
+  if (!storedKnown()) return void refreshStored().then(prepare);
   const [a, b] = [from(), to()];
   const { saveData } = (navigator as { connection?: { saveData?: boolean } }).connection ?? {};
   const wanted =
     settings.engines.some((e) => e.id === "device" && e.mode === "live") && settings.download === "auto" && !saveData;
   const mine = [a, b].every((l) => settings.languages.some((m) => sameLanguage(m, l)));
-  if (
-    wanted &&
-    mine &&
-    storedKnown() &&
-    deviceSupports(a, b) &&
-    !deviceReady(a, b) &&
-    deviceProgress(a, b) === undefined
-  )
+  if (wanted && mine && deviceSupports(a, b) && !deviceReady(a, b) && deviceProgress(a, b) === undefined)
     void deviceDownload(a, b).catch(() => undefined);
 }
 

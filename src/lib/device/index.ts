@@ -63,11 +63,20 @@ export const detectLanguage = (text: string, mine: string[]) =>
 export const deviceTranslate = (texts: string[], from: string, to: string, live = false) =>
   ask<string[] | null>({ do: "translate", texts, from, to, live });
 
-export async function deviceDownload(from: string, to: string): Promise<void> {
+const onTheWay = new Map<string, Promise<void>>();
+
+/** Asking again while it is on its way waits for the same download. */
+export function deviceDownload(from: string, to: string): Promise<void> {
+  const key = `${from} ${to}`;
+  const now = onTheWay.get(key);
+  if (now) return now;
   // The browser may clear storage when the disk is full unless asked to keep it.
   navigator.storage?.persist?.().catch(() => undefined);
-  await ask({ do: "download", from, to });
-  await refreshStored();
+  const next = ask({ do: "download", from, to })
+    .then(refreshStored)
+    .finally(() => onTheWay.delete(key));
+  onTheWay.set(key, next);
+  return next;
 }
 
 export async function deviceRemove(pair: string): Promise<void> {
