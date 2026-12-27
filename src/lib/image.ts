@@ -1,12 +1,12 @@
 import { assist, translateMany, turnedOn } from "./engines";
 import { objectsIn } from "./assist";
-import { baseCode, languageName } from "./languages";
+import { baseCode, languageName, sameLanguage } from "./languages";
 import { settings } from "./settings";
 import { toBase64 } from "./speech";
 import { deviceSupports } from "./device";
 import { documentEngines } from "./documents";
 import { detectLanguage } from "./device";
-import { shared } from "./translator";
+import { shared, targetFor } from "./translator";
 
 /** A piece of text in a picture. The box goes from 0 to 1 in both directions. */
 export type Block = { text: string; translation: string; box: { x: number; y: number; w: number; h: number } };
@@ -32,22 +32,39 @@ export const toBlob = (canvas: HTMLCanvasElement, type = "image/png", quality?: 
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("The picture could not be saved."))), type, quality),
   );
 
-/** Reads and translates the text of a picture: with Gemini when there is a key, otherwise on this device. */
+export type Reading = { blocks: Block[]; from: string; to: string };
+
+/**
+ * Reads and translates the text of a picture: with Gemini when it is on, otherwise on this device. Without `to`, it
+ * goes into the language that text in the picture's language usually goes to.
+ */
 export function readImage(
   picture: HTMLCanvasElement,
-  to: string,
+  to: string | undefined,
   onProgress: (message: string) => void,
   signal: AbortSignal,
-): Promise<Block[]> {
+): Promise<Reading> {
   return turnedOn("gemini") ? withGemini(picture, to, signal) : onDevice(picture, to, onProgress, signal);
 }
 
-async function withGemini(picture: HTMLCanvasElement, to: string, signal: AbortSignal): Promise<Block[]> {
+const languageOf = async (blocks: { text: string }[]) =>
+  (await detectLanguage(blocks.map((b) => b.text).join("\n"), settings.languages)) ?? settings.languages[0];
+
+async function withGemini(
+  picture: HTMLCanvasElement,
+  chosen: string | undefined,
+  signal: AbortSignal,
+): Promise<Reading> {
+  // The language of the picture is only known afterwards, so one request has to cover both cases.
+  const first = chosen ?? settings.languages[0];
+  const second = targetFor(first);
   const number = { type: "integer" };
   const answer = await assist(
     {
       system: [
-        `Find all the text in the picture and translate it into ${languageName(to)}.`,
+        `Find all the text in the picture and translate it into ${languageName(first)}.`,
+        !chosen &&
+          `If the text is mostly in ${languageName(first)} already, translate it into ${languageName(second)} instead.`,
         "One item for each block that belongs together, such as a title, a sign, a price or a paragraph, in reading order.",
         "`box`: [top, left, bottom, right] of the block, from 0 to 1000 of the height and the width. `text`: what it says. `translation`: a natural translation, about as long as the original.",
         settings.instructions && `The person's preferences: ${settings.instructions}`,
@@ -82,13 +99,15 @@ async function withGemini(picture: HTMLCanvasElement, to: string, signal: AbortS
     },
     { signal },
   );
-  return objectsIn<{ box: number[]; text: string; translation: string }>(answer)
+  const blocks = objectsIn<{ box: number[]; text: string; translation: string }>(answer)
     .filter((b) => b.box?.length === 4 && b.text)
     .map(({ box: [top, left, bottom, right], text, translation }) => ({
       text,
       translation,
       box: { x: left / 1000, y: top / 1000, w: (right - left) / 1000, h: (bottom - top) / 1000 },
     }));
+  const from = await languageOf(blocks);
+  return { blocks, from, to: !chosen && sameLanguage(from, first) ? second : first };
 }
 
 /** Names the text reader uses. */
@@ -133,9 +152,30 @@ const READER: Record<string, string> = {
   zh: "chi_sim",
 };
 
+/** What was read in each picture, so another language does not read it again. */
+const read = new WeakMap<HTMLCanvasElement, Block[]>();
+
 async function onDevice(
   picture: HTMLCanvasElement,
-  to: string,
+  chosen: string | undefined,
+  onProgress: (message: string) => void,
+  signal: AbortSignal,
+): Promise<Reading> {
+  const found = read.get(picture) ?? (await recognise(picture, onProgress, signal));
+  if (!signal.aborted) read.set(picture, found);
+  const from = await languageOf(found);
+  const to = chosen ?? targetFor(from);
+  const reading = (said: string[]) => ({ blocks: found.map((f, i) => ({ ...f, translation: said[i] })), from, to });
+  const texts = found.map((f) => f.text);
+  if (!found.length || signal.aborted || baseCode(from) === baseCode(to)) return reading(texts);
+  onProgress("Translating");
+  const engine = documentEngines(from, to)[0] ?? (deviceSupports(from, to) ? "device" : undefined);
+  if (!engine) throw new Error(`None of your engines translates ${languageName(from)} into ${languageName(to)}.`);
+  return reading(await translateMany(engine, texts, { ...shared(), from, to }, { signal }));
+}
+
+async function recognise(
+  picture: HTMLCanvasElement,
   onProgress: (message: string) => void,
   signal: AbortSignal,
 ): Promise<Block[]> {
@@ -146,8 +186,8 @@ async function onDevice(
   signal.addEventListener("abort", () => void reader.terminate());
   try {
     const { data } = await reader.recognize(picture, {}, { blocks: true, text: false });
-    const found = (data.blocks ?? [])
-      .flatMap((b) => b.paragraphs.flatMap((p) => sameSize(p.lines)))
+    return (data.blocks ?? [])
+      .flatMap((b) => b.paragraphs.flatMap((p) => sameSize(p.lines.filter((l) => /[\p{L}\d]/u.test(l.text)))))
       .filter((lines) => lines.some((l) => l.confidence > 45 && /\p{L}{2}/u.test(l.text)))
       .map((lines) => {
         const left = Math.min(...lines.map((l) => l.bbox.x0));
@@ -169,33 +209,36 @@ async function onDevice(
           },
         };
       });
-    if (!found.length || signal.aborted) return [];
-    onProgress("Translating");
-    const from =
-      (await detectLanguage(found.map((f) => f.text).join("\n"), settings.languages)) ?? settings.languages[0];
-    if (baseCode(from) === baseCode(to)) return found.map((f) => ({ ...f, translation: f.text }));
-    const engine = documentEngines(from, to)[0] ?? (deviceSupports(from, to) ? "device" : undefined);
-    if (!engine) throw new Error(`None of your engines translates ${languageName(from)} into ${languageName(to)}.`);
-    const said = await translateMany(
-      engine,
-      found.map((f) => f.text),
-      { ...shared(), from, to },
-      { signal },
-    );
-    return found.map((f, i) => ({ ...f, translation: said[i] }));
   } finally {
     await reader.terminate();
   }
 }
 
+type Line = {
+  bbox: { y0: number; y1: number };
+  words: { symbols: { text: string; bbox: { y0: number; y1: number } }[] }[];
+};
+
+/** Of the small letters without stems. A line of "vacaciones" is lower than one of "Holidays" in the same type. */
+function letterHeight({ bbox, words }: Line): number {
+  const middle = (kind: RegExp) => {
+    const heights = words
+      .flatMap((w) => w.symbols)
+      .filter((s) => kind.test(s.text))
+      .map((s) => s.bbox.y1 - s.bbox.y0)
+      .sort((a, b) => a - b);
+    return heights[heights.length >> 1];
+  };
+  return middle(/^[acemnorsuvwxzаеиностя]$/) ?? 0.72 * (middle(/^[\p{Lu}\d]$/u) ?? bbox.y1 - bbox.y0);
+}
+
 /** A title and the text below it come as one paragraph; the size of the letters tells them apart. */
-function sameSize<T extends { bbox: { y0: number; y1: number } }>(lines: T[]): T[][] {
-  const height = (l: T) => l.bbox.y1 - l.bbox.y0;
+function sameSize<T extends Line>(lines: T[]): T[][] {
   const out: T[][] = [];
   for (const line of lines) {
     const last = out[out.length - 1]?.at(-1);
-    if (last && Math.max(height(last), height(line)) < 1.45 * Math.min(height(last), height(line)))
-      out[out.length - 1].push(line);
+    const [a, b] = last ? [letterHeight(last), letterHeight(line)] : [1, 9];
+    if (Math.max(a, b) < 1.4 * Math.min(a, b)) out[out.length - 1].push(line);
     else out.push([line]);
   }
   return out;

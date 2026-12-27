@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 250" role="img" aria-label="After the last key, the draft from this device appears in about 0.03 seconds and the best engine replaces it in about 0.9 seconds.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 250" role="img" aria-label="After the last key, a draft from this device appears in about 30 milliseconds. The best engine waits 0.4 seconds for a pause and then replaces it as soon as it answers.">
   <style>
     .v { font: 17px Quattro, ui-monospace, Menlo, monospace; fill: #1a1a1a }
     .v .soft { fill: #6e6e6e }
@@ -21,15 +21,11 @@
     <path class="on" d="M250 92h24" />
     <text x="292" y="80">a draft, after 30 ms</text>
     <text x="0" y="172">The best engine</text>
-    <path class="rail" d="M250 166h700" />
     <path class="wait" d="M250 166h266" />
-    <path class="on" d="M516 166h364" />
+    <path class="on" d="M516 166h434" />
     <text class="soft" x="268" y="154">waits for a pause</text>
-    <text x="880" y="154" text-anchor="end">the final text, after 0.9 s</text>
-    <g class="soft">
-      <text class="soft" x="250" y="236">0</text>
-      <text class="soft" x="600" y="236" text-anchor="middle">0.5 s</text>
-      <text class="soft" x="950" y="236" text-anchor="end">1 s</text>
-    </g>
+    <text x="534" y="154">the final text, as soon as it answers</text>
+    <text class="soft" x="250" y="236">0</text>
+    <text class="soft" x="516" y="236" text-anchor="middle">0.4 s</text>
   </g>
 </svg>

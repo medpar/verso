@@ -55,7 +55,9 @@ export async function senses(word: string, from: string, to: string): Promise<Se
           example: examples[0],
         });
     }
-  return out.filter((s) => s.word && s.word.length < 60).slice(0, 6);
+  // "First-person singular present indicative of bancar" is grammar, not a meaning.
+  const grammar = /\b(singular|plural|indicative|subjunctive|participle|imperative|inflection|form|tense) (form )?of\b/;
+  return out.filter((s) => s.word && s.word.length < 60 && !grammar.test(s.word)).slice(0, 6);
 }
 
 export async function synonyms(word: string, language: string): Promise<string[]> {

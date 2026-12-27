@@ -43,9 +43,9 @@ You write on one side, and the other side is already there.<br>Free, in your bro
 
 <img src="site/img/options.webp" width="900" alt="A word of the translation is underlined, with other ways to say it in a list below the line.">
 
-**Not every bank holds money.** A single word shows what it can mean, each meaning with an example.
+**Not every bank holds money.** A single word shows what it can mean. With a Gemini key, each meaning comes with an example.
 
-<img src="site/img/word.webp" width="900" alt="The Spanish word banco with its meanings in English, each with an example.">
+<img src="site/img/word.webp" width="900" alt="The Spanish word banco with its meanings in English: bank, bench, pew and school of fish.">
 
 **The text in your photo, translated in its place.**
 
@@ -81,7 +81,7 @@ Every action has one letter. While you write, hold <kbd>Control</kbd> on a Mac o
 
 <img src="site/img/speed.svg" width="900" alt="After the last key, a draft from this device appears first, and the best engine replaces it after a pause.">
 
-<!-- speed -->
+<sub>The draft takes 2 to 45 ms for each finished word, measured from Spanish to English in Brave on a Mac, with the model already loaded. The first translation after opening the page takes 0.8 s.</sub>
 
 <img src="site/img/privacy.svg" width="900" alt="Your browser holds the on-device engine, your history, your settings and your keys. Text goes straight to Gemini, Google and Cohere, and to DeepL through a relay that keeps nothing.">
 

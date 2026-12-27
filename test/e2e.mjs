@@ -39,6 +39,10 @@ function answer({ system_instruction: system, input }) {
     };
   if (/^Rewrite/.test(system)) return "Call you tomorrow!";
   if (/You explain/.test(system)) return "«Te llamo» usa el presente.";
+  if (/text in the picture/.test(system))
+    return {
+      blocks: [{ box: [100, 100, 300, 900], text: "Cerrado por vacaciones", translation: "Closed for holidays" }],
+    };
   if (/JSON array/.test(system)) return { texts: JSON.parse(input).map((t) => t.toUpperCase()) };
   const language = /into (\w+)/.exec(system)[1];
   return input.trim() === "banco" ? "bank" : WORDS[language];
@@ -226,6 +230,20 @@ const tests = {
       readFileSync(await file.path(), "utf8"),
       "# HOLA A TODOS\n\nMAÑANA HABLAMOS CON CALMA DEL PROYECTO.\n",
     );
+  },
+  async "a picture in your own language goes into another one"() {
+    const { page, asked } = await newPage();
+    await page.evaluate(async () => {
+      const canvas = new OffscreenCanvas(400, 200);
+      canvas.getContext("2d").fillRect(0, 0, 400, 200);
+      const data = new DataTransfer();
+      data.items.add(new File([await canvas.convertToBlob()], "sign.png", { type: "image/png" }));
+      window.dispatchEvent(new DragEvent("drop", { dataTransfer: data, cancelable: true }));
+    });
+    await page.waitForSelector("footer >> text=Download");
+    assert.equal(await page.textContent("header .on"), "English");
+    assert.match(asked[0].system_instruction, /into Spanish[^]*into English instead/);
+    assert.equal(asked.length, 1);
   },
   async "nothing overflows on a phone"() {
     const { page, until } = await newPage(

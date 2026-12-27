@@ -1,9 +1,9 @@
-import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { detectLanguage, deviceSupports } from "../lib/device";
 import { documentEngines, extensionOf, plainText, readDocument, translateSegments, type Doc } from "../lib/documents";
 import { ENGINE_NAMES, isAbort, turnedOn, type EngineId } from "../lib/engines";
 import { DEEPL_DOCUMENTS, deeplDocument } from "../lib/engines/deepl";
-import { paint, readImage, toBlob, toCanvas, type Block } from "../lib/image";
+import { paint, readImage, toBlob, toCanvas } from "../lib/image";
 import { bcp47, direction, languageName, sameLanguage, shortName } from "../lib/languages";
 import { settings } from "../lib/settings";
 import { targetFor } from "../lib/translator";
@@ -119,34 +119,39 @@ export function FileView(props: { file: File }) {
 
   const [picture, setPicture] = createSignal<HTMLCanvasElement>();
   const [painted, setPainted] = createSignal<HTMLCanvasElement>();
-  const translateImage = (target: string) =>
+  const translateImage = (target?: string) =>
     start(async (signal) => {
       setStep("Reading the picture");
       const canvas = picture() ?? (await toCanvas(file));
       setPicture(canvas);
-      const blocks: Block[] = await readImage(canvas, target, setStep, signal);
+      const { blocks, from: source, to: into } = await readImage(canvas, target, setStep, signal);
       if (signal.aborted) return;
       if (!blocks.length) throw new Error("There is no text in this picture that Verso can read.");
       setEngine(turnedOn("gemini") ? "gemini" : "device");
       const result = paint(canvas, blocks);
       setPainted(result);
       setRows(blocks.map((b) => ({ source: b.text, text: b.translation })));
-      setFrom(await detectLanguage(blocks.map((b) => b.text).join("\n"), settings.languages));
+      setFrom(source);
+      setTo(into);
       setReady({ name: translatedName("png"), blob: await toBlob(result) });
     });
 
+  const choose = (target: string) => {
+    setTo(target);
+    if (isImage(file)) translateImage(target);
+    else translateDocument(target);
+  };
   onMount(() => {
-    if (isImage(file)) return setTo(settings.languages[0]);
+    if (isImage(file)) return translateImage();
     void readDocument(file)
       .then(async (doc) => {
         const sample = doc.segments.slice(0, 40).map(plainText).join("\n");
         const source = (await detectLanguage(sample, settings.languages)) ?? settings.languages[0];
         setFrom(source);
-        setTo(targetFor(source));
+        choose(targetFor(source));
       })
       .catch((e) => setProblem(e instanceof Error ? e.message : String(e)));
   });
-  createEffect(on(to, (target) => target && (isImage(file) ? translateImage(target) : translateDocument(target))));
 
   // ---- Taking it away
 
@@ -185,7 +190,7 @@ export function FileView(props: { file: File }) {
         <div class="words">
           <For each={targets()}>
             {(code) => (
-              <button aria-pressed={code === to()} classList={{ on: code === to() }} onClick={() => setTo(code)}>
+              <button aria-pressed={code === to()} classList={{ on: code === to() }} onClick={() => choose(code)}>
                 {shortName(code)}
               </button>
             )}

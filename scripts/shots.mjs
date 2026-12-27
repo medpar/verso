@@ -1,11 +1,11 @@
-// Takes the pictures of the website and the README from the built app, with real answers from Gemini:
+// Takes the pictures of the website and the README from the built app. Every answer in them is real:
 //   npm run build && GEMINI_API_KEY=… npm run shots
+// Without a key the on-device engine answers, and the picture of the other wordings is left as it is.
 import { existsSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 import { preview } from "vite";
 
-const key = process.env.GEMINI_API_KEY;
-if (!key) throw new Error("Set GEMINI_API_KEY");
+const key = process.env.GEMINI_API_KEY ?? "";
 const only = process.argv[2] ?? "";
 const TEXT = "Hola, Marta. Mañana te llamo y vemos cómo sacar adelante el proyecto.";
 
@@ -17,24 +17,30 @@ const executablePath = [
   "/usr/bin/google-chrome",
 ].find((b) => b && existsSync(b));
 const browser = await chromium.launch({ executablePath });
+// One context, so the models of the on-device engine are fetched once.
+const context = await browser.newContext({
+  viewport: { width: 1280, height: 800 },
+  deviceScaleFactor: 2,
+  serviceWorkers: "block",
+});
+await context.addInitScript((gemini) => {
+  // Google without a key is never called from scripts.
+  localStorage.setItem("verso.google-rests-until", String(Date.now() + 9e6));
+  const on = gemini ? ["gemini"] : ["google", "device"];
+  const engines = ["gemini", "deepl", "google", "device", "cohere"].map((id) => ({
+    id,
+    mode: on.includes(id) ? "live" : "off",
+  }));
+  const settings = { languages: ["es", "en", "de", "fr"], notesLanguage: "en", engines, keys: { gemini } };
+  localStorage.setItem("verso.settings", JSON.stringify(settings));
+}, key);
 setTimeout(() => (console.error("Took too long"), process.exit(1)), 58_000).unref();
 
 async function open({ width = 1280, height = 800, dark = false } = {}) {
-  const page = await browser.newPage({
-    viewport: { width, height },
-    deviceScaleFactor: 2,
-    colorScheme: dark ? "dark" : "light",
-    serviceWorkers: "block",
-  });
-  page.setDefaultTimeout(20_000);
-  await page.addInitScript((gemini) => {
-    const engines = ["gemini", "deepl", "google", "device", "cohere"].map((id, i) => ({
-      id,
-      mode: i ? "off" : "live",
-    }));
-    const settings = { languages: ["es", "en", "de", "fr"], notesLanguage: "en", engines, keys: { gemini } };
-    localStorage.setItem("verso.settings", JSON.stringify(settings));
-  }, key);
+  const page = await context.newPage();
+  await page.setViewportSize({ width, height });
+  await page.emulateMedia({ colorScheme: dark ? "dark" : "light" });
+  page.setDefaultTimeout(30_000);
   await page.goto("http://localhost:5198/");
   await page.waitForSelector("[contenteditable]");
   return page;
@@ -42,7 +48,8 @@ async function open({ width = 1280, height = 800, dark = false } = {}) {
 
 async function write(page, text) {
   await page.keyboard.type(text, { delay: 4 });
-  await page.waitForFunction(() => document.querySelector(".status")?.textContent.includes("Gemini"));
+  const engine = key ? "Gemini" : "On this device";
+  await page.waitForFunction((name) => document.querySelector(".status")?.textContent.includes(name), engine);
   await page.waitForFunction(() => document.querySelectorAll(".others button").length === 2);
   // The marks of what changed fade, and the controls come back.
   await page.waitForTimeout(1800);
@@ -69,7 +76,7 @@ async function save(page, name) {
 }
 
 const SIGN = `<style>*{margin:0}body{background:#f2c230;color:#1d2433;font:600 34px/1.35 Avenir Next,Helvetica,sans-serif;padding:70px 64px}
-h1{font-size:76px;line-height:1.05;letter-spacing:-.02em;margin-bottom:34px}p{font-weight:500}</style>
+h1{font-size:72px;line-height:1.25;letter-spacing:-.02em;margin-bottom:34px}p{font-weight:500}</style>
 <h1>Cerrado por<br>vacaciones</h1><p>Volvemos el lunes 2 de septiembre.</p><p>Para pedidos urgentes, llame al bar de al lado.</p>`;
 
 const shots = {
@@ -89,6 +96,7 @@ const shots = {
     await save(page, "phone");
   },
   async options() {
+    if (!key) return;
     const page = await open();
     await write(page, TEXT);
     // The last verb of the sentence: the one with the most ways to say it.
@@ -132,7 +140,19 @@ const shots = {
   },
 };
 
-// Three at a time, so the free allowance per minute is enough.
+// Fetch the three models first, by asking for each language once.
+if (!key) {
+  const page = await open();
+  await page.keyboard.type("Hola", { delay: 4 });
+  for (const n of [2, 3, 1]) {
+    const before = await page.textContent(".out");
+    await page.keyboard.press(`Control+${n}`);
+    if (n > 1) await page.waitForFunction((t) => ![t, ""].includes(document.querySelector(".out").textContent), before);
+  }
+  await page.close();
+}
+
+// Three at a time, which the free allowance of Gemini permits.
 const queue = Object.entries(shots).filter(([name]) => name.includes(only));
 await Promise.all(
   Array.from({ length: 3 }, async () => {

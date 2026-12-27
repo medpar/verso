@@ -38,7 +38,7 @@
           <h1 class="big" id="said">Verso translates while you type.</h1>
         </div>
         <div class="row">
-          <p class="soft wide-only">Spanish, English, German, French and 250 languages more.</p>
+          <p class="soft wide-only">Spanish, English, German, French and 250 more languages.</p>
           <div>
             <p>
               A translator with nothing in the way: you write on one side, and the other side is already there. Free, in
@@ -47,12 +47,16 @@
             <p class="act"><a class="open" href="https://verso-translate.vercel.app/">Open Verso</a></p>
           </div>
         </div>
-        <img
-          src="img/app.webp"
-          width="1280"
-          height="800"
-          alt="Verso: a message in Spanish on the left, its English translation on the right, with German and French below."
-        />
+        <picture>
+          <source media="(max-width: 720px)" srcset="img/phone.webp" width="780" height="1560" />
+          <source media="(prefers-color-scheme: dark)" srcset="img/app-dark.webp" />
+          <img
+            src="img/app.webp"
+            width="1280"
+            height="800"
+            alt="Verso: a message in Spanish on the left, its English translation on the right, with German and French below."
+          />
+        </picture>
       </section>
 
       <section>
@@ -86,7 +90,7 @@
           src="img/options.webp"
           width="1280"
           height="800"
-          alt="The phrase “figure out” is underlined, with other ways to say it in a list below the line."
+          alt="A word of the translation is underlined, with other ways to say it in a list below the line."
         />
       </section>
 
@@ -96,8 +100,8 @@
           <div>
             <h2 class="big">Not every bank holds money.</h2>
             <p>
-              Look up a single word and Verso shows what it can mean, each meaning with an example in both languages.
-              Click the one you need.
+              Look up a single word and Verso shows what it can mean. Click the one you need. With a Gemini key, each
+              meaning comes with an example in both languages.
             </p>
           </div>
         </div>
@@ -106,7 +110,7 @@
           src="img/word.webp"
           width="1280"
           height="800"
-          alt="The Spanish word “banco” with its meanings in English, each with an example."
+          alt="The Spanish word “banco” with its meanings in English: bank, bench, pew and school of fish."
         />
       </section>
 
