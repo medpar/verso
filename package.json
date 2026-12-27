@@ -1,0 +1,37 @@
+{
+  "name": "verso",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The translator that keeps up with your typing.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build && node scripts/site.mjs",
+    "preview": "vite preview",
+    "check": "tsc --noEmit && prettier --check . && vitest run",
+    "format": "prettier --write .",
+    "test": "vitest run",
+    "models": "node scripts/models.mjs",
+    "shots": "node scripts/shots.mjs",
+    "e2e": "node test/e2e.mjs"
+  },
+  "dependencies": {
+    "@browsermt/bergamot-translator": "^0.4.9",
+    "eld": "^2.1.1",
+    "fflate": "^0.8.4",
+    "pdfjs-dist": "^6.5.438",
+    "solid-js": "1.9",
+    "tesseract.js": "^7.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "fake-indexeddb": "^6.2.9",
+    "jsdom": "^31.3.0",
+    "playwright-core": "^1.66.1",
+    "prettier": "^3.10.3",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vite-plugin-solid": "^2.11.17",
+    "vitest": "^5.1.2"
+  }
+}

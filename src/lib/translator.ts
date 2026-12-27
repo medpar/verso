@@ -1,0 +1,520 @@
+import { batch, createEffect, createMemo, createRoot, createSignal, on, untrack } from "solid-js";
+import { listEntries, putEntry, type Entry } from "./db";
+import {
+  detectLanguage,
+  deviceDownload,
+  deviceProgress,
+  deviceReady,
+  deviceSupports,
+  deviceTranslate,
+  refreshStored,
+  stored,
+  storedKnown,
+} from "./device";
+import { pairsFor } from "./device/codes";
+import { ENGINE_NAMES, isAbort, translateWith, usable, type EngineId, type Translation } from "./engines";
+import { googleRests } from "./engines/google";
+import { baseCode, sameLanguage, shortName } from "./languages";
+import { glossary, setSettings, settings } from "./settings";
+import { overDraft, wordCount } from "./text";
+
+/**
+ * The state of the page and the pipeline behind it: detect the language, show the on-device draft at once, then let
+ * the best engine replace it when the typing pauses.
+ */
+
+export type Result = Translation & {
+  source: string;
+  from: string;
+  to: string;
+  engine: EngineId;
+  /** Milliseconds the engine took. */
+  ms: number;
+  /** "draft": on-device, a better one is coming. "partial": arriving. "final": done. */
+  state: "draft" | "partial" | "final";
+  /** What was shown before, to mark what changed. */
+  before?: string;
+};
+
+export const [source, setSourceText] = createSignal("");
+const [fromChoice, setFromChoice] = createSignal<string>();
+const [detected, setDetected] = createSignal<string>();
+export { fromChoice };
+
+export const from = createMemoRoot(() => fromChoice() ?? detected() ?? settings.languages[0]);
+export const to = createMemoRoot(() => targetFor(from()));
+
+export const [result, setResult] = createSignal<Result>();
+/** An engine is at work and what is shown is not its answer yet. */
+export const [working, setWorking] = createSignal(false);
+/** A sentence for the person, with something to do about it. */
+export type Notice = { text: string; action?: { label: string; run: () => void } };
+export const [notice, setNotice] = createSignal<Notice>();
+export const [others, setOthers] = createSignal<{ to: string; text: string }[]>([]);
+
+/** What each engine said about the text on screen, to compare them and to offer their wording. */
+export const [versions, setVersions] = createSignal<Partial<Record<EngineId, { text: string; ms: number }>>>({});
+let versionsOf = "";
+export function addVersion(
+  engine: EngineId,
+  about: { source: string; to: string },
+  version: { text: string; ms: number },
+) {
+  const key = JSON.stringify([about.source, about.to]);
+  setVersions((old) => ({ ...(key === versionsOf ? old : {}), [engine]: version }));
+  versionsOf = key;
+}
+
+function createMemoRoot<T>(read: () => T): () => T {
+  return createRoot(() => createMemo(read));
+}
+
+/** The language a text in this one is translated into: the last one chosen for it, or the first that differs. */
+export function targetFor(language: string): string {
+  const last = settings.targets[baseCode(language)];
+  if (last && !sameLanguage(last, language)) return last;
+  return settings.languages.find((l) => !sameLanguage(l, language)) ?? (baseCode(language) === "en" ? "es" : "en");
+}
+
+/** The languages offered as a target, in a stable order. */
+export const targets = createMemoRoot(() => {
+  const mine = settings.languages.filter((l) => !sameLanguage(l, from()));
+  return mine.includes(to()) ? mine : [to(), ...mine];
+});
+
+export function chooseTarget(code: string): void {
+  if (sameLanguage(code, from())) {
+    // Asking for the language the text is already in means the other way round.
+    if (result() && result()!.to !== code) swap();
+    return;
+  }
+  setSettings("targets", baseCode(from()), code);
+}
+
+/** Fixes the language of the text, or goes back to detecting it. */
+export function chooseSource(code: string | undefined): void {
+  setFromChoice(code);
+  if (!code) void type(source());
+}
+
+// ---- Editing
+
+let typed = 0;
+
+/** New text in the editor. `whole` is for text that arrives at once, which does not need to wait for a pause. */
+export async function type(text: string, whole = false): Promise<void> {
+  const turn = ++typed;
+  if (!text.trim()) {
+    batch(() => {
+      setSourceText(text);
+      setResult(undefined);
+      setOthers([]);
+      setNotice(undefined);
+      setDetected(undefined);
+    });
+    cancel();
+    entry = undefined;
+    return;
+  }
+  setSourceText(text);
+  // One or two letters say nothing about the language.
+  if (!fromChoice() && (text.trim().length > 2 || /[^\p{Script=Latin}\P{L}]/u.test(text))) {
+    const found = await detectLanguage(text, settings.languages).catch(() => undefined);
+    if (turn !== typed) return;
+    if (found) setDetected(found);
+  }
+  update(whole);
+}
+
+/** Replaces the text, for example from the history, and tells the editor about it. */
+export function load(text: string, language?: string, target?: string): void {
+  batch(() => {
+    setFromChoice(undefined);
+    if (language) setDetected(language);
+    if (language && target) setSettings("targets", baseCode(language), target);
+  });
+  void type(text, true);
+}
+
+export function swap(): void {
+  const now = result();
+  const [a, b] = [from(), to()];
+  batch(() => {
+    if (fromChoice()) setFromChoice(b);
+    setSettings("targets", baseCode(b), a);
+  });
+  if (now) load(now.text, b, a);
+  else setDetected(b);
+}
+
+// ---- Translating
+
+export const shared = () => ({ tone: settings.tone, instructions: settings.instructions, glossary: glossary() });
+
+/** Finished translations of this session, so going back to a text is instant. */
+const finished = new Map<string, Result>();
+const keyOf = (text: string, a: string, b: string, engine: EngineId | undefined) =>
+  JSON.stringify([
+    text,
+    a,
+    b,
+    engine,
+    settings.tone,
+    settings.instructions,
+    settings.glossary,
+    settings.geminiModel,
+    settings.cohereModel,
+  ]);
+
+let controller: AbortController | undefined;
+let draftTimer: ReturnType<typeof setTimeout>;
+let finalTimer: ReturnType<typeof setTimeout>;
+let afterTimer: ReturnType<typeof setTimeout>;
+/** Resolves when the running translation is done; see `settled`. */
+let done: { promise: Promise<void>; resolve: () => void } | undefined;
+
+function cancel(): void {
+  controller?.abort();
+  clearTimeout(draftTimer);
+  clearTimeout(finalTimer);
+  clearTimeout(afterTimer);
+  setWorking(false);
+  done?.resolve();
+  done = undefined;
+}
+
+/** How long to wait after the last key. Drafts from the device appear meanwhile. */
+const PAUSE = 380;
+/** Without a key Google only tolerates a few requests, so ask it less often. */
+const PAUSE_GOOGLE = 750;
+
+export function update(now = false): void {
+  cancel();
+  const text = source();
+  if (!text.trim()) return;
+  const [a, b] = [from(), to()];
+  const order = usable(a, b, "live");
+  const known = finished.get(keyOf(text, a, b, order[0]));
+  if (known) {
+    batch(() => {
+      setResult({ ...known, before: undefined });
+      setNotice(undefined);
+    });
+    return after();
+  }
+
+  let resolve = () => {};
+  done = { promise: new Promise<void>((r) => (resolve = r)), resolve: () => resolve() };
+  controller = new AbortController();
+  const { signal } = controller;
+
+  if (order.includes("device")) {
+    // A finished word is translated at once; half a word waits a moment, because it only makes the text flicker.
+    const wait = now || /[\s\p{P}]$/u.test(text) ? 0 : 220;
+    draftTimer = setTimeout(() => void draft(text, a, b, order[0] === "device", signal), wait);
+  }
+  if (order[0] === "device") return;
+  if (!order.length) return void missing(a, b);
+  setWorking(true);
+  const pause = now ? 0 : order[0] === "google" && !settings.keys.google ? PAUSE_GOOGLE : PAUSE;
+  finalTimer = setTimeout(() => void final(text, a, b, order, signal), pause);
+}
+
+async function draft(text: string, a: string, b: string, last: boolean, signal: AbortSignal): Promise<void> {
+  const start = performance.now();
+  try {
+    const answer = await deviceTranslate([text], a, b, true);
+    if (!answer || signal.aborted || result()?.state === "partial") return;
+    if (!last && result()?.state === "final" && result()?.source === text && result()?.to === b) return;
+    const ms = performance.now() - start;
+    show({ text: answer[0], source: text, from: a, to: b, engine: "device", ms, state: last ? "final" : "draft" });
+    if (last) finish();
+    else void showOthers(true, signal);
+  } catch (e) {
+    if (last && !signal.aborted) fail(e);
+  }
+}
+
+async function final(text: string, a: string, b: string, order: EngineId[], signal: AbortSignal): Promise<void> {
+  const problems: string[] = [];
+  for (const engine of order) {
+    const start = performance.now();
+    try {
+      const answer = await translateWith(
+        engine,
+        { text, from: a, to: b, ...shared() },
+        { signal, onPartial: (partial) => showPartial(partial, { source: text, from: a, to: b, engine, ms: 0 }) },
+      );
+      if (signal.aborted) return;
+      show({ ...answer, source: text, from: a, to: b, engine, ms: performance.now() - start, state: "final" });
+      if (problems.length) setNotice({ text: problems[0] });
+      return finish();
+    } catch (e) {
+      if (isAbort(e) || signal.aborted) return;
+      problems.push(e instanceof Error ? e.message : String(e));
+    }
+  }
+  fail(new Error(problems[0]));
+}
+
+function show(next: Result): void {
+  const now = result();
+  const comparable = now && now.source === next.source && now.to === next.to && now.text !== next.text;
+  batch(() => {
+    addVersion(next.engine, next, { text: next.text, ms: next.ms });
+    setResult({ ...next, before: comparable ? now.text : undefined });
+    if (next.state === "final") {
+      setNotice(undefined);
+      setWorking(false);
+    }
+  });
+  if (next.state !== "final") return;
+  if (finished.size > 300) finished.clear();
+  finished.set(keyOf(next.source, next.from, next.to, next.engine), next);
+}
+
+let frame = 0;
+let drafted: { source: string; to: string; text: string } | undefined;
+function showPartial(partial: string, about: Omit<Result, "text" | "state">): void {
+  cancelAnimationFrame(frame);
+  frame = requestAnimationFrame(() => {
+    const now = result();
+    if (!working() || source() !== about.source) return;
+    if (now?.state === "draft" && now.source === about.source)
+      drafted = { source: now.source, to: now.to, text: now.text };
+    const base = drafted?.source === about.source && drafted.to === about.to ? drafted.text : undefined;
+    setResult({ ...about, text: base ? overDraft(partial, base, about.to) : partial, state: "partial" });
+  });
+}
+
+function finish(): void {
+  cancelAnimationFrame(frame);
+  done?.resolve();
+  done = undefined;
+  after();
+}
+
+function fail(e: unknown): void {
+  batch(() => {
+    setWorking(false);
+    setNotice({
+      text: e instanceof Error ? e.message : String(e),
+      action: { label: "Try again", run: () => update(true) },
+    });
+    // Better the draft than nothing.
+    setResult((r) => (r && r.source === source() ? { ...r, state: "final" } : undefined));
+  });
+  done?.resolve();
+  done = undefined;
+}
+
+/** No engine can do this direction right now. Get the on-device one, or say what is missing. */
+async function missing(a: string, b: string): Promise<void> {
+  setResult(undefined);
+  if (!storedKnown()) {
+    await refreshStored();
+    return update(true);
+  }
+  const device = settings.engines.some((e) => e.id === "device" && e.mode !== "off") && deviceSupports(a, b);
+  if (device) return fetchLanguage(a, b, settings.download === "auto");
+  done?.resolve();
+  setNotice({
+    text:
+      googleRests() ?? `None of your engines translates ${shortName(a)} into ${shortName(b)}. Add a key in settings.`,
+  });
+}
+
+async function fetchLanguage(a: string, b: string, now: boolean): Promise<void> {
+  const names = `${shortName(a)} and ${shortName(b)}`;
+  const run = async () => {
+    setNotice(undefined);
+    try {
+      await deviceDownload(a, b);
+      if (source().trim() && from() === a && to() === b && !result()) update(true);
+    } catch (e) {
+      if (!result()) fail(e);
+    }
+  };
+  if (now) return run();
+  const size = pairsFor(a, b).length * 27;
+  setNotice({ text: `Verso can translate ${names} on this device.`, action: { label: `Download ${size} MB`, run } });
+}
+
+/** Waits for the translation of the current text, without the pause. */
+export async function settled(): Promise<Result | undefined> {
+  if (result()?.state === "final" && result()?.source === source() && !working()) return result();
+  if (!source().trim()) return undefined;
+  if (working()) {
+    // Skip the rest of the pause, unless the engine is already on it.
+    if (result()?.state !== "partial") {
+      clearTimeout(finalTimer);
+      const [a, b] = [from(), to()];
+      if (controller && !controller.signal.aborted) void final(source(), a, b, usable(a, b, "live"), controller.signal);
+    }
+  }
+  await Promise.race([done?.promise, new Promise((r) => setTimeout(r, 6000))]);
+  return result();
+}
+
+// ---- Afterwards: other languages, history and getting ready for the next text
+
+function after(): void {
+  clearTimeout(afterTimer);
+  const signal = (controller ??= new AbortController()).signal;
+  const live = signal.aborted ? (controller = new AbortController()).signal : signal;
+  void showOthers(false, live);
+  afterTimer = setTimeout(() => {
+    void remember();
+    prepare();
+  }, 1200);
+}
+
+async function showOthers(quick: boolean, signal: AbortSignal): Promise<void> {
+  const text = source();
+  const a = from();
+  const wanted = settings.others && text.length < 1500 ? targets().filter((l) => l !== to()) : [];
+  setOthers((old) => old.filter((o) => wanted.includes(o.to)));
+  await Promise.all(
+    wanted.map(async (target) => {
+      const engine = usable(a, target, "live").find((id) =>
+        deviceReady(a, target) ? id === "device" : !quick && id !== "google",
+      );
+      if (!engine) return setOthers((old) => old.filter((o) => o.to !== target));
+      try {
+        const { text: said } = await translateWith(engine, { text, from: a, to: target, ...shared() }, { signal });
+        if (signal.aborted) return;
+        setOthers((old) =>
+          wanted.flatMap((l) => (l === target ? [{ to: l, text: said }] : old.filter((o) => o.to === l))),
+        );
+      } catch {
+        // They are an extra; the translation itself reports problems.
+      }
+    }),
+  );
+}
+
+/** Gets the on-device engine for the languages in use, so the next text has an instant draft. */
+function prepare(): void {
+  const [a, b] = [from(), to()];
+  const { saveData } = (navigator as { connection?: { saveData?: boolean } }).connection ?? {};
+  const wanted =
+    settings.engines.some((e) => e.id === "device" && e.mode === "live") && settings.download === "auto" && !saveData;
+  const mine = [a, b].every((l) => settings.languages.some((m) => sameLanguage(m, l)));
+  if (
+    wanted &&
+    mine &&
+    storedKnown() &&
+    deviceSupports(a, b) &&
+    !deviceReady(a, b) &&
+    deviceProgress(a, b) === undefined
+  )
+    void deviceDownload(a, b).catch(() => undefined);
+}
+
+let entry: Entry | undefined;
+
+/** Keeps the translation in the history. Edits of the same text replace each other. */
+export async function remember(saved?: boolean): Promise<Entry | undefined> {
+  const now = untrack(result);
+  if (!now || now.state !== "final" || (!settings.history && saved === undefined)) return entry;
+  const same = entry && related(entry.source, now.source) && entry.from === now.from && entry.to === now.to;
+  const changed = !same || entry!.source !== now.source || entry!.text !== now.text;
+  if (!changed && (saved === undefined || saved === entry!.saved)) return entry;
+  // A saved translation is not overwritten by what is typed next.
+  if (!(same && (!entry!.saved || entry!.source === now.source)))
+    // The same text translated again moves up instead of appearing twice.
+    entry = (await listEntries()).find((e) => e.source === now.source && e.from === now.from && e.to === now.to);
+  entry = {
+    id: entry?.id ?? crypto.randomUUID(),
+    at: Date.now(),
+    source: now.source,
+    text: now.text,
+    from: now.from,
+    to: now.to,
+    engine: ENGINE_NAMES[now.engine],
+    saved: saved ?? entry?.saved ?? false,
+  };
+  setSavedNow(entry.saved);
+  await putEntry(entry);
+  return entry;
+}
+
+/** Whether the translation on screen is in the saved ones. */
+export const [savedNow, setSavedNow] = createSignal(false);
+
+export async function toggleSaved(): Promise<boolean> {
+  await settled();
+  return !!(await remember(!savedNow()))?.saved;
+}
+
+function related(a: string, b: string): boolean {
+  const shorter = Math.min(a.length, b.length);
+  let common = 0;
+  while (common < shorter && a[common] === b[common]) common++;
+  return common >= shorter / 2;
+}
+
+// ---- Changing the translation by hand or with an assistant
+
+const undone: string[] = [];
+
+export function replaceResult(text: string): void {
+  const now = result();
+  if (!now || now.text === text) return;
+  undone.push(now.text);
+  setResult({ ...now, text, before: now.text, state: "final" });
+  clearTimeout(afterTimer);
+  afterTimer = setTimeout(() => void remember(), 600);
+}
+
+export function undoResult(): boolean {
+  const now = result();
+  const before = undone.pop();
+  if (!now || before === undefined) return false;
+  setResult({ ...now, text: before, before: now.text });
+  return true;
+}
+
+export const isWord = () => source().trim().length < 40 && wordCount(source()) <= 3;
+
+/** A percentage while the languages on screen are being downloaded. */
+export const downloading = createMemoRoot(() => {
+  const at = deviceProgress(from(), to());
+  return at === undefined ? undefined : Math.round(at * 100);
+});
+
+createRoot(() => {
+  // Anything that changes how the same text is translated.
+  createEffect(
+    on(
+      [
+        from,
+        to,
+        () => settings.tone,
+        () => settings.instructions,
+        () => settings.glossary,
+        () => settings.geminiModel,
+        () => settings.cohereModel,
+        () => JSON.stringify([settings.engines, settings.keys]),
+      ],
+      () => source().trim() && update(true),
+      { defer: true },
+    ),
+  );
+  createEffect(
+    on(result, (now) => {
+      if (!now || now.source !== entry?.source || now.to !== entry?.to) setSavedNow(false);
+      if (!now) undone.length = 0;
+    }),
+  );
+  // Finished downloading while the person was looking at a slower engine: use it from now on.
+  createEffect(on(stored, () => source().trim() && !result() && update(true), { defer: true }));
+});
+
+/** Starts the engine and loads the most likely languages before the first key is pressed. */
+export async function warmUp(): Promise<void> {
+  await detectLanguage("hola", settings.languages).catch(() => undefined);
+  await refreshStored().catch(() => undefined);
+  const [a, b] = [from(), to()];
+  if (deviceReady(a, b)) await deviceTranslate(["Hola"], a, b).catch(() => undefined);
+}
