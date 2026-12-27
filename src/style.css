@@ -880,11 +880,29 @@ input.text::placeholder {
   .pane > .text[contenteditable] {
     min-height: 4.8em;
   }
+  /* The arrow follows the language of the text; history and settings go up to its line. */
   .swap {
-    right: 0;
+    position: relative !important;
+    inset: auto;
+    margin: 0;
+    align-self: center;
   }
   .swap svg {
-    transform: rotate(90deg);
+    transform: rotate(90deg) scale(0.8);
+  }
+  header {
+    position: sticky;
+  }
+  header > .words {
+    position: static;
+  }
+  header .end {
+    position: absolute;
+    right: 0;
+    top: 18px;
+  }
+  header kbd {
+    display: none;
   }
   footer .status {
     order: 2;

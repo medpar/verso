@@ -119,9 +119,15 @@ export async function type(text: string, whole = false): Promise<void> {
   setSourceText(text);
   // One or two letters say nothing about the language.
   if (!fromChoice() && (text.trim().length > 2 || /[^\p{Script=Latin}\P{L}]/u.test(text))) {
-    const found = await detectLanguage(text, settings.languages).catch(() => undefined);
+    const detecting = detectLanguage(text, settings.languages)
+      .catch(() => undefined)
+      .then((found) => {
+        if (found && turn === typed) setDetected(found);
+      });
+    // Right after opening the page the detector is still loading. Start with the best guess; the effect below
+    // translates again if it was wrong.
+    await Promise.race([detecting, new Promise((go) => setTimeout(go, 250))]);
     if (turn !== typed) return;
-    if (found) setDetected(found);
   }
   update(whole);
 }
