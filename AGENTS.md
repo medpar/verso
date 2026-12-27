@@ -20,7 +20,7 @@ npm run shots    # new pictures for the website and the README. Needs GEMINI_API
 npm run models   # refreshes the list of on-device models from Mozilla
 ```
 
-You need Node 24 or later, and Brave or Chrome for `e2e` and `shots`. Set `BROWSER` to use another Chromium. `npm run e2e -- word` runs only the tests with "word" in their name.
+You need Node 22.12 or later, and Brave or Chrome for `e2e` and `shots`. Set `BROWSER` to use another Chromium. `npm run e2e -- word` runs only the tests with "word" in their name.
 
 CI runs `check`, `build` and `e2e`. Vercel publishes the app and GitHub Pages publishes the website.
 

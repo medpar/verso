@@ -101,7 +101,7 @@ Using Google without a key relies on an unofficial service that Google may chang
 
 ## Run your own
 
-You need Node 24 or later.
+You need Node 22.12 or later.
 
 ```bash
 git clone https://github.com/medpar/verso && cd verso
