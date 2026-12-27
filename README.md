@@ -39,7 +39,7 @@ You write on one side, and the other side is already there.<br>Free, in your bro
 
 ## A look inside
 
-**Another word, perhaps?** Choose with the mouse, or press Tab and use the arrows.
+**Another word, perhaps?** Choose with the mouse, or press <kbd>G</kbd> and use the arrows.
 
 <img src="site/img/options.webp" width="900" alt="A word of the translation is underlined, with other ways to say it in a list below the line.">
 
@@ -68,14 +68,15 @@ You write on one side, and the other side is already there.<br>Free, in your bro
 
 Every action has one letter. While you write, hold <kbd>Control</kbd> on a Mac or <kbd>Alt</kbd> elsewhere. Outside the text, press the letter alone. You can change all of them in Settings.
 
-| Key              | What it does         | Key                          | What it does        |
-| ---------------- | -------------------- | ---------------------------- | ------------------- |
-| <kbd>Enter</kbd> | Copy the translation | <kbd>1</kbd> to <kbd>9</kbd> | Choose the language |
-| <kbd>Tab</kbd>   | Go to the words      | <kbd>X</kbd>                 | Swap sides          |
-| <kbd>R</kbd>     | Rewrite              | <kbd>L</kbd>                 | Listen              |
-| <kbd>Q</kbd>     | Explain              | <kbd>S</kbd>                 | Save                |
-| <kbd>M</kbd>     | Compare engines      | <kbd>Y</kbd>                 | History             |
-| <kbd>O</kbd>     | Open a file          | <kbd>⌘K</kbd>                | Everything else     |
+| Key              | What it does            | Key                          | What it does        |
+| ---------------- | ----------------------- | ---------------------------- | ------------------- |
+| <kbd>Enter</kbd> | Copy the translation    | <kbd>1</kbd> to <kbd>9</kbd> | Choose the language |
+| <kbd>Tab</kbd>   | Write in the other text | <kbd>X</kbd>                 | Swap sides          |
+| <kbd>G</kbd>     | Go to the words         | <kbd>Esc</kbd>               | Clear               |
+| <kbd>R</kbd>     | Rewrite                 | <kbd>L</kbd>                 | Listen              |
+| <kbd>Q</kbd>     | Explain                 | <kbd>S</kbd>                 | Save                |
+| <kbd>M</kbd>     | Compare engines         | <kbd>Y</kbd>                 | History             |
+| <kbd>O</kbd>     | Open a file             | <kbd>⌘K</kbd>                | Everything else     |
 
 ## How it works
 
@@ -112,6 +113,22 @@ npm install && npm run dev
 ```
 
 Open <http://localhost:5180>. To publish it, run `vercel` in the folder. There is nothing to configure.
+
+### A private copy, with your keys in it
+
+Put Verso at an address of your own and it opens with your passkey: Touch ID, your phone or a password manager. Your keys stay on the server, so every device you sign in on has all the engines, and nobody else can use them. You sign in once, and each visit renews the session.
+
+```bash
+cp .env.private.example .env.private   # your address, and where 1Password has your keys
+npm run private -- keys                # publishes it on Cloudflare
+npm run invite                         # opens a link to create your first passkey
+```
+
+It adds about 30 ms to each translation. [AGENTS.md](AGENTS.md#the-private-copy) explains how to set it up.
+
+### In Raycast
+
+With a private copy, you can also translate from anywhere on your Mac: as you type, in place of the text you have selected, or from a piece of the screen. [Set up the extension](raycast/README.md).
 
 [AGENTS.md](AGENTS.md) explains the code to people and to AI agents.
 

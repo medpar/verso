@@ -1,0 +1,234 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "verso",
+  "title": "Verso",
+  "description": "Translate as you type, replace a selection in place, rewrite your texts and read what is on the screen, with the engines of your own Verso.",
+  "icon": "icon.png",
+  "author": "medpar",
+  "categories": [
+    "Productivity"
+  ],
+  "license": "MIT",
+  "preferences": [
+    {
+      "name": "languages",
+      "title": "Your Languages",
+      "description": "Codes, separated by commas. Text in the first goes into the second, and everything else into the first.",
+      "type": "textfield",
+      "required": false,
+      "default": "es, en, de, fr",
+      "placeholder": "es, en, de, fr"
+    },
+    {
+      "name": "primary",
+      "title": "Enter",
+      "description": "What Enter does with a translation. Command and Enter does the other one.",
+      "type": "dropdown",
+      "required": false,
+      "default": "copy",
+      "data": [
+        {
+          "title": "Copies It",
+          "value": "copy"
+        },
+        {
+          "title": "Pastes It in the App",
+          "value": "paste"
+        }
+      ]
+    },
+    {
+      "name": "tone",
+      "title": "Tone",
+      "description": "Tú or usted, du or Sie, tu or vous.",
+      "type": "dropdown",
+      "required": false,
+      "default": "auto",
+      "data": [
+        {
+          "title": "Neutral",
+          "value": "auto"
+        },
+        {
+          "title": "Informal",
+          "value": "informal"
+        },
+        {
+          "title": "Formal",
+          "value": "formal"
+        }
+      ]
+    },
+    {
+      "name": "instructions",
+      "title": "Instructions",
+      "description": "What Gemini and DeepL should always do.",
+      "type": "textfield",
+      "required": false,
+      "placeholder": "British English, no exclamation marks"
+    },
+    {
+      "name": "glossary",
+      "title": "Fixed Terms",
+      "description": "Your terms and how to translate them.",
+      "type": "textfield",
+      "required": false,
+      "placeholder": "presupuesto = quote; obra = site"
+    },
+    {
+      "name": "deepl",
+      "title": "Engines",
+      "label": "DeepL",
+      "description": "Ask DeepL as you type.",
+      "type": "checkbox",
+      "required": false,
+      "default": true
+    },
+    {
+      "name": "gemini",
+      "title": "",
+      "label": "Gemini",
+      "description": "Ask Gemini as you type.",
+      "type": "checkbox",
+      "required": false,
+      "default": true
+    },
+    {
+      "name": "google",
+      "title": "",
+      "label": "Google",
+      "description": "Ask Google as you type.",
+      "type": "checkbox",
+      "required": false,
+      "default": true
+    },
+    {
+      "name": "others",
+      "title": "More",
+      "label": "Show the rest of your languages",
+      "description": "Below the translation, once you stop typing.",
+      "type": "checkbox",
+      "required": false,
+      "default": true
+    },
+    {
+      "name": "geminiModel",
+      "title": "Gemini Model",
+      "description": "Which Gemini to ask.",
+      "type": "dropdown",
+      "required": false,
+      "default": "gemini-3.5-flash-lite",
+      "data": [
+        {
+          "title": "3.5 Flash-Lite, the fastest",
+          "value": "gemini-3.5-flash-lite"
+        },
+        {
+          "title": "3.1 Flash-Lite",
+          "value": "gemini-3.1-flash-lite"
+        },
+        {
+          "title": "Helium, the best and slowest",
+          "value": "gemini-helium"
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "name": "translate",
+      "title": "Translate",
+      "subtitle": "Verso",
+      "description": "Type and see the translation of every engine.",
+      "mode": "view",
+      "keywords": [
+        "traducir",
+        "übersetzen",
+        "traduire"
+      ],
+      "arguments": [
+        {
+          "name": "text",
+          "placeholder": "Text",
+          "type": "text",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "translate-selection",
+      "title": "Translate Selection",
+      "subtitle": "Verso",
+      "description": "Translate the text you have selected, and say how you want it.",
+      "mode": "view"
+    },
+    {
+      "name": "replace-selection",
+      "title": "Replace Selection with Translation",
+      "subtitle": "Verso",
+      "description": "Put the translation in the place of the selected text.",
+      "mode": "no-view"
+    },
+    {
+      "name": "rewrite-selection",
+      "title": "Rewrite Selection",
+      "subtitle": "Verso",
+      "description": "Fix, shorten or change the selected text in its own language.",
+      "mode": "view"
+    },
+    {
+      "name": "translate-clipboard",
+      "title": "Translate Clipboard",
+      "subtitle": "Verso",
+      "description": "Translate what you copied and copy the result.",
+      "mode": "no-view"
+    },
+    {
+      "name": "translate-screen",
+      "title": "Translate Screen Area",
+      "subtitle": "Verso",
+      "description": "Draw a rectangle on the screen and translate the text in it.",
+      "mode": "no-view"
+    },
+    {
+      "name": "history",
+      "title": "Translation History",
+      "subtitle": "Verso",
+      "description": "The translations you copied or pasted.",
+      "mode": "view"
+    },
+    {
+      "name": "connect",
+      "title": "Connect to Verso",
+      "subtitle": "Verso",
+      "description": "Let Raycast use the engines of your Verso.",
+      "mode": "view",
+      "arguments": [
+        {
+          "name": "address",
+          "placeholder": "Address",
+          "type": "text",
+          "required": false
+        }
+      ]
+    }
+  ],
+  "dependencies": {
+    "@raycast/api": "^2.12.1"
+  },
+  "devDependencies": {
+    "@raycast/eslint-config": "^2.2.0",
+    "@types/node": "26.6.5",
+    "@types/react": "19.3.0",
+    "eslint": "^10.14.0",
+    "prettier": "^3.6.0",
+    "typescript": "^5.9.0"
+  },
+  "scripts": {
+    "build": "ray build",
+    "check": "ray build -o dist && tsc --noEmit",
+    "dev": "ray develop",
+    "lint": "ray lint",
+    "fix-lint": "ray lint --fix"
+  }
+}
