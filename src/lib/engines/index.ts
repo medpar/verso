@@ -1,10 +1,11 @@
 import { deviceReady, deviceSupports, deviceTranslate } from "../device";
-import { baseCode } from "../languages";
+import { baseCode, languageName } from "../languages";
 import { settings, type KeyedEngine } from "../settings";
 import { splitText } from "../text";
 import { COHERE_ASSISTANT_MODEL, cohereGenerate, cohereLanguages } from "./cohere";
 import { deeplSupports, deeplTranslate } from "./deepl";
 import { geminiGenerate, type Prompt } from "./gemini";
+import { full, resting } from "./limits";
 import { googleMany, googleRests, googleTranslate, type DictionaryEntry } from "./google";
 import { translationInstructions, translationMessage } from "./prompt";
 import { EngineError, isAbort, type EngineId, type RunOptions, type TranslateRequest } from "./types";
@@ -42,8 +43,22 @@ export function supports(id: EngineId, from: string, to: string): boolean {
   return true;
 }
 
-/** Engines that can do this direction right now, best first. `mode` narrows them to the ones that run as you type. */
-export const usable = (from: string, to: string, mode?: "live"): EngineId[] =>
+export const paid = (id: EngineId) =>
+  id === "gemini" ? settings.geminiPlan === "paid" : id !== "google" || !!settings.keys.google;
+
+/**
+ * Engines that can do this direction right now, best first. `mode` narrows them to the ones that run as you type, where
+ * one that has no requests left this minute goes behind the other online ones.
+ */
+export function usable(from: string, to: string, mode?: "live"): EngineId[] {
+  const able = matching(from, to, mode);
+  if (!mode) return able;
+  const later = able.filter((id) => full(id, paid(id)));
+  const now = able.filter((id) => !later.includes(id) && !resting(id));
+  return now.some((id) => id !== "device") ? now : [...later.filter((id) => !resting(id)), ...now];
+}
+
+const matching = (from: string, to: string, mode?: "live"): EngineId[] =>
   settings.engines
     .filter(({ id, mode: m }) => (!mode || m === mode) && turnedOn(id) && supports(id, from, to))
     .map(({ id }) => id)
@@ -112,6 +127,28 @@ export async function assist(prompt: Prompt, options: RunOptions = {}): Promise<
     if (isAbort(e) || !cohere || prompt.media) throw e;
     return onCohere();
   }
+}
+
+/** One text into several languages with a single request, for the free plan of Gemini. */
+export async function geminiInto(
+  targets: string[],
+  req: Omit<TranslateRequest, "to">,
+  options: RunOptions = {},
+): Promise<Record<string, string>> {
+  const system = [
+    translationInstructions({ ...req, to: targets[0] }, targets.map(languageName).join(" and into ")).replace(
+      /\nReply with[^\n]*$/,
+      "",
+    ),
+    "Give each translation under the code of its language.",
+  ].join("\n");
+  const schema = {
+    type: "object",
+    properties: Object.fromEntries(targets.map((t) => [t, { type: "string", description: languageName(t) }])),
+    required: targets,
+  };
+  const config = { key: settings.keys.gemini, model: settings.geminiModel };
+  return JSON.parse(await geminiGenerate({ system, input: req.text, schema }, config, options));
 }
 
 /** Whether an engine keeps `<r1>` tags around the words they belong to. */

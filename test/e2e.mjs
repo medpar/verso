@@ -25,7 +25,11 @@ const WORDS = {
 };
 
 /** What Gemini would say, by what it was asked. */
-function answer({ system_instruction: system, input }) {
+function answer({ system_instruction: system, input, response_format: format }) {
+  if (/under the code of its language/.test(system))
+    return Object.fromEntries(
+      Object.entries(format.schema.properties).map(([code, { description }]) => [code, WORDS[description]]),
+    );
   if (/other ways to say the part|as the person wishes/.test(system))
     return {
       options: [
@@ -115,8 +119,8 @@ const tests = {
     await until(WORDS.English);
     await page.waitForFunction(() => document.querySelector(".status").textContent.includes("Copied"));
     assert.equal(await clipboard(), WORDS.English);
-    assert.ok(asked.length <= 4, `${asked.length} requests for one text`);
     await page.waitForFunction(() => document.querySelectorAll(".others button").length === 2);
+    assert.ok(asked.length <= 2, `${asked.length} requests for one text`);
   },
   async "languages: detect, flip, choose, swap"() {
     const { page, until, out } = await newPage();
@@ -169,6 +173,7 @@ const tests = {
     await page.keyboard.type("as a text message");
     await page.keyboard.press("Enter");
     await until("Call you tomorrow!");
+    assert.equal(await page.locator(".panel").count(), 0);
     await page.keyboard.press("q");
     await page.waitForFunction(() => document.querySelector(".panel")?.textContent.includes("usa el presente"));
     await page.keyboard.press("Escape");

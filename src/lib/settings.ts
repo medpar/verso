@@ -16,6 +16,8 @@ export type Settings = {
   engines: { id: EngineId; mode: EngineMode }[];
   keys: Record<KeyedEngine, string>;
   geminiModel: string;
+  /** The free plan has a limit per minute that Verso stays below. */
+  geminiPlan: "free" | "paid";
   cohereModel: string;
   /** Whether the on-device engine fetches a language by itself the first time it is needed. */
   download: "auto" | "ask";
@@ -53,6 +55,7 @@ export function defaults(): Settings {
     ],
     keys: { gemini: "", deepl: "", cohere: "", google: "" },
     geminiModel: "gemini-3.5-flash-lite",
+    geminiPlan: "free",
     cohereModel: "command-a-translate-08-2025",
     download: matchMedia("(pointer: coarse)").matches ? "ask" : "auto",
     tone: "auto",

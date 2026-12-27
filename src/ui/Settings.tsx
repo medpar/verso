@@ -63,7 +63,8 @@ const move = <T,>(list: T[], at: number, by: number): T[] => {
 const ABOUT: Record<EngineId, string> = {
   gemini:
     "Understands context, tone and your instructions. Also powers the other ways to say something, rewriting, explanations, images and dictation.",
-  deepl: "Very natural in European languages. Needs a DeepL API key; the free one covers 500,000 characters a month.",
+  deepl:
+    "Very natural in European languages. Needs a DeepL API key; the free one covers at least 500,000 characters a month.",
   cohere: "Command A Translate, a model made only for translation. The free key allows 1,000 calls a month.",
   google:
     "Every language. Works without a key, but Google may pause it for a while when it is used a lot. A Google Cloud key avoids that.",
@@ -146,6 +147,15 @@ function Engines() {
                 value={settings.geminiModel}
                 options={GEMINI_MODELS.map((m) => [m.id, `${m.title}, ${m.note}`])}
                 onChange={(m) => setSettings("geminiModel", m)}
+              />
+              <Words
+                label="Gemini plan"
+                value={settings.geminiPlan}
+                options={[
+                  ["free", "Free key, stays under 15 requests a minute"],
+                  ["paid", "Paid key"],
+                ]}
+                onChange={(plan) => setSettings("geminiPlan", plan)}
               />
             </Show>
             <Show when={engine.id === "cohere"}>

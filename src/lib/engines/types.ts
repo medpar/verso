@@ -25,6 +25,8 @@ export class EngineError extends Error {
     message: string,
     /** "key": missing or rejected key. "limit": quota or rate limit. "network": could not reach it. */
     readonly kind: "key" | "limit" | "network" | "unsupported" | "other" = "other",
+    /** Seconds until it is worth asking again, when the engine says so. */
+    readonly wait?: number,
   ) {
     super(message);
     this.name = "EngineError";

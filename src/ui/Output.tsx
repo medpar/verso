@@ -219,10 +219,13 @@ export function Output() {
     }
   };
 
+  let returning = false;
   const pick = (text: string) => {
     setPanel(undefined);
     replaceResult(text);
+    returning = true;
     box.focus({ preventScroll: true });
+    returning = false;
   };
 
   return (
@@ -244,7 +247,8 @@ export function Output() {
         onPointerLeave={() => mark("hover", [])}
         onKeyDown={onKeyDown}
         onFocus={(e) => {
-          if (e.currentTarget.matches(":focus-visible") && !panel() && list().length) choose(list()[0]);
+          // Someone who arrives with Tab starts at the first word; someone who has just chosen does not.
+          if (!returning && e.currentTarget.matches(":focus-visible") && !panel() && list().length) choose(list()[0]);
         }}
         onCopy={(e) => {
           const range = picked();

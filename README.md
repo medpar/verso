@@ -92,7 +92,7 @@ DeepL does not accept requests from web pages, so those pass through a small fun
 |                    | Good for                                                                                       | What it needs                                                          |
 | ------------------ | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
 | **Gemini**         | Context, tone and your instructions. Also does the rewriting, meanings, pictures and dictation | A free key                                                             |
-| **DeepL**          | Natural European languages                                                                     | A key. The free one covers 500,000 characters a month                  |
+| **DeepL**          | Natural European languages                                                                     | A key. The free one covers 500,000 characters or more a month          |
 | **Google**         | Every language                                                                                 | Nothing. It pauses when used a lot, and a Google Cloud key avoids that |
 | **Cohere**         | Command A Translate, a model made only for translation                                         | A key. The free one allows 1,000 calls a month                         |
 | **On this device** | Drafts, no connection, private text                                                            | Nothing. About 26 MB per direction, once                               |

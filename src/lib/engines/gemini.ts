@@ -1,10 +1,11 @@
 import { request, sseJson } from "./http";
+import { noteCall, rest } from "./limits";
 import { EngineError, type RunOptions } from "./types";
 
 export const GEMINI_MODELS = [
   { id: "gemini-3.5-flash-lite", title: "3.5 Flash-Lite", note: "fastest" },
   { id: "gemini-3.1-flash-lite", title: "3.1 Flash-Lite", note: "cheapest" },
-  { id: "gemini-helium", title: "Helium", note: "best quality" },
+  { id: "gemini-helium", title: "Helium", note: "best quality, takes several seconds" },
 ];
 
 /** A picture or a recording, as base64. */
@@ -20,6 +21,7 @@ export async function geminiGenerate(
   config: { key: string; model: string },
   { signal, onPartial }: RunOptions = {},
 ): Promise<string> {
+  noteCall("gemini");
   const response = await request("Gemini", URL, {
     method: "POST",
     // An `Api-Revision` header would make browsers block the request.
@@ -35,6 +37,9 @@ export async function geminiGenerate(
     }),
     signal,
     timeout: 60000,
+  }).catch((e) => {
+    if (e instanceof EngineError && e.kind === "limit") rest("gemini", e.wait ?? 20);
+    throw e;
   });
 
   let text = "";

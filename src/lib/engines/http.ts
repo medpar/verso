@@ -26,7 +26,15 @@ export async function request(
   const { status } = response;
   if (status === 401 || status === 403 || (status === 400 && /api.?key/i.test(detail)))
     throw new EngineError(`${service} rejected the key. Check it in settings.`, "key");
-  if (status === 429) throw new EngineError(`${service} is at its limit. Try again in a moment.`, "limit");
+  if (status === 429) {
+    const wait = Number(response.headers.get("retry-after")) || Number(/retry in ([\d.]+) ?s/i.exec(detail)?.[1]);
+    const day = /per day/i.test(detail);
+    throw new EngineError(
+      `${service} is at its limit${day ? " for today" : ". Try again in a moment"}.`,
+      "limit",
+      wait || (day ? 3600 : 20),
+    );
+  }
   if (status === 456) throw new EngineError(`${service} has used up its quota for this period.`, "limit");
   throw new EngineError(detail ? `${service}: ${detail}` : `${service} answered with error ${status}.`);
 }

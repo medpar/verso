@@ -12,7 +12,20 @@ import {
   storedKnown,
 } from "./device";
 import { pairsFor } from "./device/codes";
-import { ENGINE_NAMES, isAbort, translateWith, turnedOn, usable, type EngineId, type Translation } from "./engines";
+import {
+  ENGINE_NAMES,
+  EngineError,
+  geminiInto,
+  isAbort,
+  paid,
+  translateWith,
+  turnedOn,
+  usable,
+  type EngineId,
+  type Translation,
+} from "./engines";
+import { full, pauseBefore, roomy } from "./engines/limits";
+import { firstAnswer } from "./engines/race";
 import { googleRests } from "./engines/google";
 import { baseCode, sameLanguage, shortName } from "./languages";
 import { glossary, setSettings, settings } from "./settings";
@@ -100,10 +113,18 @@ export function chooseSource(code: string | undefined): void {
 // ---- Editing
 
 let typed = 0;
+let typedAt = 0;
+/** False while the person is typing: half a sentence is not worth a request. */
+const still = () => performance.now() - typedAt > 400 || awaited === typed;
+/** The text that someone is already waiting for, for example to copy it. */
+let awaited = 0;
+/** The turn whose language is still being found. */
+let detecting = 0;
 
 /** New text in the editor. `whole` is for text that arrives at once, which does not need to wait for a pause. */
 export async function type(text: string, whole = false): Promise<void> {
   const turn = ++typed;
+  if (!whole) typedAt = performance.now();
   if (!text.trim()) {
     batch(() => {
       setSourceText(text);
@@ -119,17 +140,19 @@ export async function type(text: string, whole = false): Promise<void> {
   setSourceText(text);
   // One or two letters say nothing about the language.
   if (!fromChoice() && (text.trim().length > 2 || /[^\p{Script=Latin}\P{L}]/u.test(text))) {
-    const detecting = detectLanguage(text, settings.languages)
+    detecting = turn;
+    const detected = detectLanguage(text, settings.languages)
       .catch(() => undefined)
       .then((found) => {
         if (found && turn === typed) setDetected(found);
       });
     // Right after opening the page the detector is still loading. Start with the best guess; the effect below
     // translates again if it was wrong.
-    await Promise.race([detecting, new Promise((go) => setTimeout(go, 250))]);
+    await Promise.race([detected, new Promise((go) => setTimeout(go, 250))]);
     if (turn !== typed) return;
+    detecting = 0;
   }
-  update(whole);
+  update(whole || awaited === turn);
 }
 
 /** Replaces the text, for example from the history, and tells the editor about it. */
@@ -176,11 +199,14 @@ let controller: AbortController | undefined;
 let draftTimer: ReturnType<typeof setTimeout>;
 let finalTimer: ReturnType<typeof setTimeout>;
 let afterTimer: ReturnType<typeof setTimeout>;
+/** The engines have been asked about the text on the page. */
+let asking = false;
 /** Resolves when the running translation is done; see `settled`. */
 let done: { promise: Promise<void>; resolve: () => void } | undefined;
 
 function cancel(): void {
   controller?.abort();
+  asking = false;
   clearTimeout(draftTimer);
   clearTimeout(finalTimer);
   clearTimeout(afterTimer);
@@ -188,11 +214,6 @@ function cancel(): void {
   done?.resolve();
   done = undefined;
 }
-
-/** How long to wait after the last key. Drafts from the device appear meanwhile. */
-const PAUSE = 380;
-/** Without a key Google only tolerates a few requests, so ask it less often. */
-const PAUSE_GOOGLE = 750;
 
 export function update(now = false): void {
   cancel();
@@ -223,7 +244,8 @@ export function update(now = false): void {
   if (!order.length) return void missing(a, b);
   setWorking(true);
   prepare();
-  const pause = now ? 0 : order[0] === "google" && !settings.keys.google ? PAUSE_GOOGLE : PAUSE;
+  // Drafts from the device appear meanwhile.
+  const pause = now && !full(order[0], paid(order[0])) ? 0 : pauseBefore(order[0], paid(order[0]));
   finalTimer = setTimeout(() => void final(text, a, b, order, signal), pause);
 }
 
@@ -243,30 +265,39 @@ async function draft(text: string, a: string, b: string, last: boolean, signal: 
 }
 
 async function final(text: string, a: string, b: string, order: EngineId[], signal: AbortSignal): Promise<void> {
-  const problems: string[] = [];
-  for (const engine of order) {
-    const start = performance.now();
-    try {
-      const answer = await translateWith(
-        engine,
-        { text, from: a, to: b, ...shared() },
-        { signal, onPartial: (partial) => showPartial(partial, { source: text, from: a, to: b, engine, ms: 0 }) },
-      );
-      if (signal.aborted) return;
-      show({ ...answer, source: text, from: a, to: b, engine, ms: performance.now() - start, state: "final" });
-      if (problems.length) setNotice({ text: problems[0] });
-      return finish();
-    } catch (e) {
-      if (isAbort(e) || signal.aborted) return;
-      problems.push(e instanceof Error ? e.message : String(e));
-    }
+  asking = true;
+  const start = performance.now();
+  const began = new Map<EngineId, number>();
+  let problem: Error;
+  try {
+    const { id, answer, problems } = await firstAnswer<EngineId, Translation>(
+      order,
+      (engine, signal, speak) => {
+        began.set(engine, performance.now());
+        const onPartial = (partial: string) =>
+          speak() && showPartial(partial, { source: text, from: a, to: b, engine, ms: 0 });
+        return translateWith(engine, { text, from: a, to: b, ...shared() }, { signal, onPartial });
+      },
+      signal,
+      // Its draft is on the page already, so a slow engine is still worth waiting for.
+      { reserve: "device" },
+    );
+    const ms = performance.now() - (began.get(id) ?? start);
+    show({ ...answer, source: text, from: a, to: b, engine: id, ms, state: "final" });
+    // A full or slow engine needs no words when another one answered; a wrong key does.
+    const wrong = problems.find((p) => p instanceof EngineError && p.kind === "key");
+    if (wrong) setNotice({ text: wrong.message });
+    return finish();
+  } catch (e) {
+    if (isAbort(e) || signal.aborted) return;
+    problem = e as Error;
   }
   // On a first visit the on-device engine is not here yet. Fetching it is better than an error.
   if (result()?.source !== text && canFetch(a, b)) {
     setWorking(false);
     return fetchLanguage(a, b, settings.download === "auto");
   }
-  fail(new Error(problems[0]));
+  fail(problem);
 }
 
 function show(next: Result): void {
@@ -355,17 +386,18 @@ async function fetchLanguage(a: string, b: string, now: boolean): Promise<void> 
 
 /** Waits for the translation of the current text, without the pause. */
 export async function settled(): Promise<Result | undefined> {
-  if (result()?.state === "final" && result()?.source === source() && !working()) return result();
-  if (!source().trim()) return undefined;
-  if (working()) {
-    // Skip the rest of the pause, unless the engine is already on it.
-    if (result()?.state !== "partial") {
-      clearTimeout(finalTimer);
-      const [a, b] = [from(), to()];
-      if (controller && !controller.signal.aborted) void final(source(), a, b, usable(a, b, "live"), controller.signal);
-    }
+  const ready = () => result()?.state === "final" && result()?.source === source() && !working();
+  if (ready() || !source().trim()) return result();
+  awaited = typed;
+  if (working() && !asking && detecting !== typed && controller && !controller.signal.aborted) {
+    clearTimeout(finalTimer);
+    const [a, b] = [from(), to()];
+    void final(source(), a, b, usable(a, b, "live"), controller.signal);
   }
-  await Promise.race([done?.promise, new Promise((r) => setTimeout(r, 6000))]);
+  // It can start again meanwhile, when the language turns out to be another one.
+  const until = performance.now() + 8000;
+  while (!ready() && source().trim() && performance.now() < until && (working() || !notice()))
+    await Promise.race([done?.promise, new Promise((go) => setTimeout(go, 60))]);
   return result();
 }
 
@@ -387,23 +419,34 @@ async function showOthers(quick: boolean, signal: AbortSignal): Promise<void> {
   const a = from();
   const wanted = settings.others && text.length < 1500 ? targets().filter((l) => l !== to()) : [];
   setOthers((old) => old.filter((o) => wanted.includes(o.to)));
-  await Promise.all(
-    wanted.map(async (target) => {
-      const engine = usable(a, target, "live").find((id) =>
-        deviceReady(a, target) ? id === "device" : !quick && id !== "google",
-      );
-      if (!engine) return setOthers((old) => old.filter((o) => o.to !== target));
-      try {
-        const { text: said } = await translateWith(engine, { text, from: a, to: target, ...shared() }, { signal });
-        if (signal.aborted) return;
-        setOthers((old) =>
-          wanted.flatMap((l) => (l === target ? [{ to: l, text: said }] : old.filter((o) => o.to === l))),
-        );
-      } catch {
-        // They are an extra; the translation itself reports problems.
-      }
-    }),
-  );
+  const put = (to: string, said: string) =>
+    !signal.aborted &&
+    setOthers((old) => wanted.flatMap((l) => (l === to ? [{ to: l, text: said }] : old.filter((o) => o.to === l))));
+  // They are an extra: what goes wrong here is not worth a message, because the translation itself reports problems.
+  const ask = (engine: EngineId, to: string) =>
+    translateWith(engine, { text, from: a, to, ...shared() }, { signal }).then(
+      (answer) => put(to, answer.text),
+      () => undefined,
+    );
+
+  const onDevice = wanted.filter((l) => deviceReady(a, l) && usable(a, l, "live").includes("device"));
+  void Promise.all(onDevice.map((l) => ask("device", l)));
+  if (quick) return;
+
+  // A better wording, once the person has really stopped. It never costs more than one request of Gemini.
+  await new Promise((go) => setTimeout(go, 700));
+  if (signal.aborted) return;
+  const forGemini: string[] = [];
+  for (const l of wanted) {
+    const able = usable(a, l, "live");
+    if (able.includes("deepl")) void ask("deepl", l);
+    else if (able.includes("gemini") && roomy("gemini", paid("gemini"))) forGemini.push(l);
+    else if (able.includes("google") && settings.keys.google) void ask("google", l);
+    else if (!onDevice.includes(l)) setOthers((old) => old.filter((o) => o.to !== l));
+  }
+  if (!forGemini.length) return;
+  const said = await geminiInto(forGemini, { text, from: a, ...shared() }, { signal }).catch(() => ({}));
+  for (const [l, words] of Object.entries(said)) put(l, words);
 }
 
 /** Gets the on-device engine for the languages in use, so the next text has an instant draft. */
@@ -482,7 +525,7 @@ export function undoResult(): boolean {
   return true;
 }
 
-export const isWord = () => source().trim().length < 40 && wordCount(source()) <= 3;
+export const isWord = () => source().trim().length < 40 && wordCount(source()) <= 2;
 
 /** A percentage while the languages on screen are being downloaded. */
 export const downloading = createMemoRoot(() => {
@@ -504,7 +547,7 @@ createRoot(() => {
         () => settings.cohereModel,
         () => JSON.stringify([settings.engines, settings.keys]),
       ],
-      () => source().trim() && update(true),
+      () => source().trim() && update(still()),
       { defer: true },
     ),
   );
@@ -514,8 +557,19 @@ createRoot(() => {
       if (!now) undone.length = 0;
     }),
   );
-  // Finished downloading while the person was looking at a slower engine: use it from now on.
-  createEffect(on(stored, () => source().trim() && !result() && update(true), { defer: true }));
+  // Finished downloading while the person was looking at a slower engine: show its draft until that one answers.
+  createEffect(
+    on(
+      stored,
+      () => {
+        if (!source().trim() || result()) return;
+        const [a, b] = [from(), to()];
+        if (!working() || !controller) update(still());
+        else if (deviceReady(a, b)) void draft(source(), a, b, false, controller.signal);
+      },
+      { defer: true },
+    ),
+  );
 });
 
 /** Starts the engine and loads the most likely languages before the first key is pressed. */

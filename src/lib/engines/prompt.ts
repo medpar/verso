@@ -20,9 +20,12 @@ const glossaryLine = (text: string, glossary?: [string, string][]) => {
     : "";
 };
 
-export function translationInstructions({ from, to, tone, instructions, glossary, text }: TranslateRequest): string {
+export function translationInstructions(
+  { from, to, tone, instructions, glossary, text }: TranslateRequest,
+  into = languageName(to),
+): string {
   return [
-    `You are an expert translator. Translate the user's text ${from ? `from ${languageName(from)} ` : ""}into ${languageName(to)}.`,
+    `You are an expert translator. Translate the user's text ${from ? `from ${languageName(from)} ` : ""}into ${into}.`,
     "Write what a native speaker would naturally write, keeping the meaning, tone and level of detail.",
     "Keep line breaks, Markdown, code, URLs, names, numbers and placeholders as they are.",
     TONES[tone],
