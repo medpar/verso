@@ -1,3 +1,4 @@
+import { doorClosed } from "./door";
 import { EngineError, isAbort } from "./types";
 
 /** fetch with a timeout and errors worth showing. `service` is the name used in messages. */
@@ -21,6 +22,10 @@ export async function request(
     throw new EngineError(`Could not reach ${service}. Check your connection.`, "network");
   }
   if (response.ok) return response;
+  if (response.headers.has("x-verso")) {
+    doorClosed();
+    throw new EngineError("You are signed out. Sign in again.", "key");
+  }
 
   const detail = await errorDetail(response);
   const { status } = response;

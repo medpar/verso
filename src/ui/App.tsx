@@ -10,6 +10,7 @@ import {
   from,
   fromChoice,
   chooseSource,
+  crossed,
   load,
   notice,
   result,
@@ -17,6 +18,7 @@ import {
   targets,
   to,
   type as typeText,
+  uncross,
   warmUp,
   working,
 } from "../lib/translator";
@@ -44,15 +46,41 @@ const History = lazy(() => import("./History").then((m) => ({ default: m.History
 const Settings = lazy(() => import("./Settings").then((m) => ({ default: m.Settings })));
 const FileView = lazy(() => import("./FileView").then((m) => ({ default: m.FileView })));
 
+function SourceLanguage() {
+  return (
+    <>
+      <button class="on" onClick={() => setChooser("from")} title="Set the language of your text">
+        {languageName(from())}
+      </button>
+      <Show when={fromChoice()}>
+        <button onClick={() => chooseSource(undefined)}>Detect</button>
+      </Show>
+    </>
+  );
+}
+
+function TargetLanguages() {
+  return (
+    <>
+      <For each={targets()}>
+        {(code, i) => (
+          <button aria-pressed={code === to()} classList={{ on: code === to() }} onClick={() => chooseTarget(code)}>
+            {shortName(code)}
+            <kbd class="hint">{i() + 1}</kbd>
+          </button>
+        )}
+      </For>
+      <button onClick={() => setChooser("to")}>Other</button>
+    </>
+  );
+}
+
 function Header() {
   return (
-    <header class="columns">
+    <header class="columns" classList={{ crossed: crossed() }}>
       <div class="words">
-        <button class="on" onClick={() => setChooser("from")} title="Set the language of your text">
-          {languageName(from())}
-        </button>
-        <Show when={fromChoice()}>
-          <button onClick={() => chooseSource(undefined)}>Detect</button>
+        <Show when={crossed()} fallback={<SourceLanguage />}>
+          <TargetLanguages />
         </Show>
         <button class="swap" onClick={() => swapNow()} aria-label="Swap languages" title="Swap languages">
           <svg viewBox="0 0 24 12" width="24" height="12" aria-hidden="true">
@@ -61,15 +89,9 @@ function Header() {
         </button>
       </div>
       <div class="words">
-        <For each={targets()}>
-          {(code, i) => (
-            <button aria-pressed={code === to()} classList={{ on: code === to() }} onClick={() => chooseTarget(code)}>
-              {shortName(code)}
-              <kbd class="hint">{i() + 1}</kbd>
-            </button>
-          )}
-        </For>
-        <button onClick={() => setChooser("to")}>Other</button>
+        <Show when={crossed()} fallback={<TargetLanguages />}>
+          <SourceLanguage />
+        </Show>
         <span class="end words">
           <button onClick={() => go("history")}>History</button>
           <button onClick={() => go("settings")}>Settings</button>
@@ -181,6 +203,7 @@ function openLink(): boolean {
   const text = query.get("q") ?? query.get("text") ?? "";
   if (!text) return false;
   history.replaceState(null, "", "/");
+  uncross();
   editor.set(text);
   load(text, normalizeCode(query.get("from") ?? undefined), normalizeCode(query.get("to") ?? undefined));
   return true;
@@ -254,7 +277,7 @@ export function App() {
     <div class="app" classList={{ typing: typing(), choosing: !!chooser() }}>
       <Show when={view() === "translate"}>
         <Header />
-        <main class="columns" classList={{ open: !!panel() }}>
+        <main class="columns" classList={{ open: !!panel(), crossed: crossed() }}>
           <Editor />
           <Output />
         </main>

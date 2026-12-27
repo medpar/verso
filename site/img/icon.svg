@@ -1,5 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#fcfcfc"/>
-  <path d="M16 14 32 50" stroke="#1a1a1a" stroke-width="8" stroke-linecap="round"/>
-  <path d="M48 14 32 50" stroke="#00b4f0" stroke-width="8" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="paper" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#f1f2f3"/></linearGradient>
+    <linearGradient id="left"><stop stop-color="#363636"/><stop offset=".75" stop-color="#1b1b1b"/><stop offset="1" stop-color="#050505"/></linearGradient>
+    <linearGradient id="right"><stop stop-color="#050505"/><stop offset=".3" stop-color="#1b1b1b"/><stop offset="1" stop-color="#363636"/></linearGradient>
+    <linearGradient id="blue"><stop stop-color="#008fca"/><stop offset=".28" stop-color="#00b2ee"/><stop offset="1" stop-color="#25c9fd"/></linearGradient>
+    <clipPath id="page"><path d="M446 158 256 230v178l190-72Z"/></clipPath>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="12"/></filter>
+  </defs>
+  <rect width="512" height="512" rx="115" fill="url(#paper)"/>
+  <g stroke-width="6" stroke-linejoin="round">
+    <path d="M66 158 256 230v178L66 336Z" fill="url(#left)" stroke="url(#left)"/>
+    <path d="M446 158 256 230v178l190-72Z" fill="url(#right)" stroke="url(#right)"/>
+    <g clip-path="url(#page)"><path d="M270 238 392 112v178L270 416Z" opacity=".75" filter="url(#soft)"/></g>
+    <path d="M256 230 362 84v178L256 408Z" fill="url(#blue)" stroke="url(#blue)"/>
+  </g>
 </svg>

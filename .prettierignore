@@ -4,3 +4,7 @@ package-lock.json
 src/lib/device/models.json
 src/lib/languages.json
 .vercel
+.cloudflare
+raycast/dist
+raycast/raycast-env.d.ts
+raycast/package-lock.json

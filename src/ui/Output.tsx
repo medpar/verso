@@ -15,7 +15,7 @@ import {
   to,
   working,
 } from "../lib/translator";
-import { copy } from "./actions";
+import { copy, crossOver } from "./actions";
 import { placeholder, sentenceAt } from "./Editor";
 import { domRange, mark, pointAt } from "./highlight";
 import { AskPanel, BackPanel, ComparePanel, OptionsPanel, RewritePanel, moveChoice, pickChoice } from "./panels";
@@ -152,7 +152,9 @@ export function Output() {
   };
 
   const onPointerUp = (e: PointerEvent) => {
-    if (slot.contains(e.target as Node) || !result() || e.button) return;
+    if (slot.contains(e.target as Node) || e.button) return;
+    if (!source()) return void crossOver();
+    if (!result()) return;
     const selection = getSelection();
     if (
       selection &&

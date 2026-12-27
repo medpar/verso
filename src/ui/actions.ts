@@ -5,6 +5,7 @@ import { setSettings, settings } from "../lib/settings";
 import { dictate, listening, speak, speaking, stopSpeaking } from "../lib/speech";
 import {
   chooseTarget,
+  cross,
   from,
   load,
   result,
@@ -17,6 +18,7 @@ import {
   to,
   toggleSaved,
   type as typeText,
+  uncross,
   undoResult,
 } from "../lib/translator";
 import { isMac, editor, chooser, openFile, panel, say, setChooser, setCopies, setPanel, setView, view } from "./state";
@@ -30,6 +32,8 @@ export type ActionId =
   | "compare"
   | "back"
   | "swap"
+  | "cross"
+  | "words"
   | "into"
   | "from"
   | "tone"
@@ -70,6 +74,13 @@ export const ACTIONS: Action[] = [
   { id: "compare", label: () => "Compare engines", key: "m", run: need(toggle({ kind: "compare" })) },
   { id: "back", label: () => "Read it back", key: "w", run: need(toggle({ kind: "back" })) },
   { id: "swap", label: () => "Swap languages", key: "x", run: swapNow },
+  { id: "cross", label: () => "Write in the other text", key: "", run: () => void crossOver() },
+  {
+    id: "words",
+    label: () => "Go to the words of the translation",
+    key: "g",
+    run: need(() => document.querySelector<HTMLElement>(".out")?.focus()),
+  },
   { id: "into", label: () => "Translate into another language", key: "i", run: () => setChooser("to") },
   { id: "from", label: () => "Set the language of your text", key: "I", run: () => setChooser("from") },
   { id: "tone", label: () => `Change tone, now ${TONES[settings.tone].toLowerCase()}`, key: "t", run: nextTone },
@@ -107,6 +118,7 @@ export const keyFor = (a: Action) => settings.shortcuts[a.id] ?? a.key;
 /** The shortcut as it is pressed where the person is: a plain letter, or with a modifier inside a text. */
 export function keyLabel(a: Action, inText: boolean): string {
   if (a.id === "clear") return "Esc";
+  if (a.id === "cross") return "Tab";
   if (a.id === "copy" && inText && settings.enter === "copy") return "↵";
   const key = keyFor(a);
   if (!key) return "";
@@ -151,6 +163,13 @@ export function swapNow(): void {
   editor.focus();
 }
 
+/** Tab: the cursor goes to the other text, in the other language. */
+export async function crossOver(): Promise<void> {
+  setPanel(undefined);
+  if (await cross()) editor.set(source());
+  editor.focus();
+}
+
 function nextTone(): void {
   const order = ["auto", "informal", "formal"] as const;
   const next = order[(order.indexOf(settings.tone) + 1) % order.length];
@@ -165,6 +184,7 @@ export function clear(): void {
   stopSpeaking();
   setPanel(undefined);
   editor.set("");
+  uncross();
   void typeText("");
   editor.focus();
 }
@@ -261,6 +281,11 @@ export function onKey(e: KeyboardEvent): void {
     return escape();
   }
   if (chooser()) return;
+  // Nothing has the focus, for example after a click on the empty page.
+  if (e.key === "Tab" && !e.shiftKey && e.target === document.body && view() === "translate") {
+    e.preventDefault();
+    return editor.focus();
+  }
 
   const inText = typingIn(e.target);
   const modified = isMac ? e.ctrlKey && !e.metaKey && !e.altKey : e.altKey && !e.ctrlKey && !e.metaKey;

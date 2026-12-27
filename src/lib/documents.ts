@@ -1,7 +1,6 @@
 import { strFromU8, strToU8, unzip, zip, type Unzipped, type Zippable } from "fflate";
-import { keepsTags, translateMany, usable, type EngineId } from "./engines";
+import { googleHasKey, keepsTags, translateMany, usable, type EngineId } from "./engines";
 import { isAbort } from "./engines/types";
-import { settings } from "./settings";
 import { shared } from "./translator";
 
 /** A place in a document that holds text with one formatting. */
@@ -424,7 +423,7 @@ const LIMITS: Record<EngineId, { items: number; letters: number; at: number }> =
 /** Engines for many texts, best first. Google without a key would be blocked at once, so it comes last. */
 export function documentEngines(from: string, to: string): EngineId[] {
   const able = usable(from, to);
-  const place = (id: EngineId) => (id === "google" && !settings.keys.google ? 2 : id === "device" ? 1 : 0);
+  const place = (id: EngineId) => (id === "google" && !googleHasKey() ? 2 : id === "device" ? 1 : 0);
   return [...able].sort((a, b) => place(a) - place(b));
 }
 

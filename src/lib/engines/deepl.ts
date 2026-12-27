@@ -1,4 +1,5 @@
 import { baseCode, normalizeCode } from "../languages";
+import { through } from "./door";
 import { request } from "./http";
 import { termsIn } from "./prompt";
 import { EngineError, type RunOptions, type TranslateRequest } from "./types";
@@ -30,8 +31,11 @@ const source = (code: string) => SOURCES[baseCode(code)] ?? baseCode(code).toUpp
 const formality = (tone: TranslateRequest["tone"]) =>
   tone === "formal" ? "prefer_more" : tone === "informal" ? "prefer_less" : undefined;
 
-/** Through our own server, because DeepL refuses calls from browsers. See api/deepl.ts. */
-const api = (path: string) => `/api/deepl?path=${encodeURIComponent(path)}`;
+/** Always through a server, because DeepL refuses calls from browsers. See api/deepl.ts. */
+const api = (path: string, key: string) => {
+  const { url, headers } = through("deepl", key, "/api/deepl?", { "x-deepl-key": key });
+  return { url: `${url}${/[?]$/.test(url) ? "" : "&"}path=${encodeURIComponent(path)}`, headers };
+};
 
 export async function deeplTranslate(
   req: Omit<TranslateRequest, "text"> & { texts: string[]; tags?: boolean },
@@ -48,9 +52,10 @@ export async function deeplTranslate(
         .filter(Boolean)
         .slice(0, 10)
     : [];
-  const response = await request("DeepL", api("/v2/translate"), {
+  const { url, headers } = api("/v2/translate", key);
+  const response = await request("DeepL", url, {
     method: "POST",
-    headers: { "Content-Type": "application/json", "x-deepl-key": key },
+    headers: { "Content-Type": "application/json", ...headers },
     body: JSON.stringify({
       text: texts,
       target_lang: target(to),
@@ -68,7 +73,8 @@ export async function deeplTranslate(
 }
 
 export async function deeplUsage(key: string): Promise<{ used: number; limit: number }> {
-  const response = await request("DeepL", api("/v2/usage"), { headers: { "x-deepl-key": key } });
+  const { url, headers } = api("/v2/usage", key);
+  const response = await request("DeepL", url, { headers });
   const json = (await response.json()) as { character_count: number; character_limit: number };
   return { used: json.character_count, limit: json.character_limit };
 }
@@ -88,9 +94,9 @@ export async function deeplDocument(
   if (level) form.append("formality", level);
   form.append("file", file, file.name);
 
-  const headers = { "x-deepl-key": key };
+  const { url, headers } = api("/v2/document", key);
   onProgress("Sending it to DeepL");
-  const upload = await request("DeepL", api("/v2/document"), {
+  const upload = await request("DeepL", url, {
     method: "POST",
     headers,
     body: form,
@@ -107,7 +113,7 @@ export async function deeplDocument(
 
   for (;;) {
     await new Promise((done) => setTimeout(done, 1500));
-    const status = (await (await request("DeepL", api(`/v2/document/${document_id}`), init)).json()) as {
+    const status = (await (await request("DeepL", api(`/v2/document/${document_id}`, key).url, init)).json()) as {
       status: "queued" | "translating" | "done" | "error";
       error_message?: string;
     };
@@ -115,6 +121,9 @@ export async function deeplDocument(
     if (status.status === "done") break;
     onProgress("DeepL is translating it");
   }
-  const result = await request("DeepL", api(`/v2/document/${document_id}/result`), { ...init, timeout: 120000 });
+  const result = await request("DeepL", api(`/v2/document/${document_id}/result`, key).url, {
+    ...init,
+    timeout: 120000,
+  });
   return result.blob();
 }

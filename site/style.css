@@ -71,13 +71,11 @@ header {
   color: var(--ink);
   font-weight: 700;
 }
-.brand path {
-  stroke-width: 7;
-  stroke-linecap: round;
-  stroke: currentColor;
+.brand svg {
+  fill: var(--ink);
 }
 .brand .blue {
-  stroke: var(--blue);
+  fill: var(--blue);
 }
 nav {
   display: flex;

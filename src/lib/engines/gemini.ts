@@ -1,3 +1,4 @@
+import { through } from "./door";
 import { request, sseJson } from "./http";
 import { noteCall, rest } from "./limits";
 import { EngineError, type RunOptions } from "./types";
@@ -22,17 +23,21 @@ export type Prompt = {
 
 const URL = "https://generativelanguage.googleapis.com/v1beta/interactions?alt=sse";
 
-/** Streams one answer. Little thinking and no server-side storage: this is for short, fast answers. */
+/**
+ * Streams one answer. Without a key it goes through the server of the private copy, which has one.
+ * Little thinking and no server-side storage: this is for short, fast answers.
+ */
 export async function geminiGenerate(
   { system, input, schema, media, think }: Prompt,
   config: { key: string; model: string },
   { signal, onPartial }: RunOptions = {},
 ): Promise<string> {
+  const { url, headers } = through("gemini", config.key, URL, { "x-goog-api-key": config.key });
   noteCall("gemini");
-  const response = await request("Gemini", URL, {
+  const response = await request("Gemini", url, {
     method: "POST",
     // An `Api-Revision` header would make browsers block the request.
-    headers: { "Content-Type": "application/json", "x-goog-api-key": config.key },
+    headers: { "Content-Type": "application/json", ...headers },
     body: JSON.stringify({
       model: config.model,
       system_instruction: system,

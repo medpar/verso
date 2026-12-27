@@ -1,3 +1,4 @@
+import { through } from "./door";
 import { request, sseJson } from "./http";
 import type { Prompt } from "./gemini";
 import { EngineError, type RunOptions } from "./types";
@@ -24,9 +25,12 @@ export async function cohereGenerate(
   config: { key: string; model: string },
   { signal, onPartial }: RunOptions = {},
 ): Promise<string> {
-  const response = await request("Cohere", "https://api.cohere.com/v2/chat", {
+  const { url, headers } = through("cohere", config.key, "https://api.cohere.com/v2/chat", {
+    Authorization: `Bearer ${config.key}`,
+  });
+  const response = await request("Cohere", url, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${config.key}` },
+    headers: { "Content-Type": "application/json", ...headers },
     body: JSON.stringify({
       model: config.model,
       messages: [...(system ? [{ role: "system", content: system }] : []), { role: "user", content: input }],

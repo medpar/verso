@@ -1,8 +1,18 @@
 import { createSignal, For, onMount, Show, type JSX } from "solid-js";
+import {
+  account,
+  addPasskey,
+  disconnect,
+  isPrivate,
+  RAYCAST_CONNECT,
+  removePasskey,
+  serverHas,
+  signOut,
+} from "../lib/account";
 import { clearEntries, importEntries, listEntries, type Entry } from "../lib/db";
 import { deviceRemove, downloads, refreshStored, stored } from "../lib/device";
 import { pairName } from "../lib/device/codes";
-import { ENGINE_NAMES, isAbort, KEY_PAGES, translateWith, type EngineId } from "../lib/engines";
+import { ENGINE_NAMES, hasKey, isAbort, KEY_PAGES, translateWith, type EngineId } from "../lib/engines";
 import { COHERE_MODELS } from "../lib/engines/cohere";
 import { deeplUsage } from "../lib/engines/deepl";
 import { GEMINI_MODELS } from "../lib/engines/gemini";
@@ -76,7 +86,7 @@ const ABOUT: Record<EngineId, string> = {
 function KeyField(props: { id: KeyedEngine }) {
   const [state, setState] = createSignal<string>();
   const test = async () => {
-    if (!settings.keys[props.id]) return setState(undefined);
+    if (!hasKey(props.id)) return setState(undefined);
     setState("Checking…");
     try {
       const { text } = await translateWith(props.id, { text: "Buenos días", from: "es", to: "en", tone: "auto" });
@@ -94,7 +104,13 @@ function KeyField(props: { id: KeyedEngine }) {
       <input
         type="password"
         autocomplete="off"
-        placeholder={props.id === "google" ? "Google Cloud key, optional" : `${ENGINE_NAMES[props.id]} API key`}
+        placeholder={
+          props.id === "google"
+            ? "Google Cloud key, optional"
+            : serverHas(props.id)
+              ? "Uses the key on your server"
+              : `${ENGINE_NAMES[props.id]} API key`
+        }
         aria-label={`${ENGINE_NAMES[props.id]} API key`}
         value={settings.keys[props.id]}
         onChange={(e) => {
@@ -102,9 +118,18 @@ function KeyField(props: { id: KeyedEngine }) {
           void test();
         }}
       />
-      <a href={KEY_PAGES[props.id]} target="_blank" rel="noreferrer">
-        Get a key
-      </a>
+      <Show
+        when={serverHas(props.id) && !settings.keys[props.id]}
+        fallback={
+          <a href={KEY_PAGES[props.id]} target="_blank" rel="noreferrer">
+            Get a key
+          </a>
+        }
+      >
+        <button class="act" onClick={() => void test()}>
+          Check it
+        </button>
+      </Show>
       <Show when={state()}>
         <p class="note" role="status">
           {state()}
@@ -265,7 +290,7 @@ function Shortcuts() {
   };
   return (
     <ul class="plain keys">
-      <For each={ACTIONS.filter((a) => a.id !== "clear")}>
+      <For each={ACTIONS.filter((a) => a.id !== "clear" && a.id !== "cross")}>
         {(a) => (
           <li>
             <button
@@ -332,6 +357,70 @@ function Careful(props: { children: string; sure: string; run: () => void }) {
     >
       {asked() ? props.sure : props.children}
     </button>
+  );
+}
+
+/** The private copy only: who can come in. */
+function Passkeys() {
+  const attempt = (what: Promise<void>, done?: string) =>
+    what.then(
+      () => done && say(done),
+      (e) => say(e instanceof Error ? e.message : String(e)),
+    );
+  const date = (at: number) =>
+    new Date(at).toLocaleDateString("en", { day: "numeric", month: "long", year: "numeric" });
+  return (
+    <>
+      <h2>Signing in</h2>
+      <Row
+        name="Passkeys"
+        help="Whoever has one of these can use Verso with your keys. A removed one stops within minutes."
+      >
+        <ul class="plain">
+          <For each={account()?.passkeys}>
+            {(p) => (
+              <li>
+                {p.name} <span class="note">{p.here ? "this session" : `since ${date(p.added)}`}</span>
+                <Show when={account()!.passkeys.length > 1}>
+                  <Careful sure="Yes, remove it" run={() => void attempt(removePasskey(p), "Passkey removed")}>
+                    Remove
+                  </Careful>
+                </Show>
+              </li>
+            )}
+          </For>
+          <li>
+            <button class="act" onClick={() => void attempt(addPasskey(), "Passkey added")}>
+              Add a passkey
+            </button>
+          </li>
+        </ul>
+      </Row>
+      <Row name="Raycast" help="Translates from anywhere on your Mac with the engines of this copy. No key leaves it.">
+        <ul class="plain">
+          <For each={account()?.apps}>
+            {(a) => (
+              <li>
+                {a.name} <span class="note">since {date(a.added)}</span>
+                <Careful sure="Yes, disconnect it" run={() => void attempt(disconnect(a), "Disconnected")}>
+                  Disconnect
+                </Careful>
+              </li>
+            )}
+          </For>
+          <li>
+            <button class="act" onClick={() => (location.href = RAYCAST_CONNECT)}>
+              Connect Raycast
+            </button>
+          </li>
+        </ul>
+      </Row>
+      <Row name="This browser" help="Stays signed in until you sign out here.">
+        <button class="act" onClick={() => void attempt(signOut())}>
+          Sign out
+        </button>
+      </Row>
+    </>
   );
 }
 
@@ -494,6 +583,10 @@ export function Settings() {
       >
         <Shortcuts />
       </Row>
+
+      <Show when={isPrivate}>
+        <Passkeys />
+      </Show>
 
       <h2>Your data</h2>
       <Row name="History" help="Kept in this browser and nowhere else.">

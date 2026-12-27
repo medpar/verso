@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createResource, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { deleteEntry, listEntries, putEntry, revision, searchEntries, toCsv, type Entry } from "../lib/db";
 import { bcp47, languageName } from "../lib/languages";
-import { load } from "../lib/translator";
+import { load, uncross } from "../lib/translator";
 import { home } from "./actions";
 import { editor, say } from "./state";
 
@@ -32,6 +32,7 @@ export function History() {
     home();
     queueMicrotask(() => {
       editor.set(entry.source);
+      uncross();
       load(entry.source, entry.from, entry.to);
     });
   };

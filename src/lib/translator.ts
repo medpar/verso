@@ -23,6 +23,7 @@ import {
   usable,
   type EngineId,
   type Translation,
+  googleHasKey,
 } from "./engines";
 import { full, pauseBefore, roomy } from "./engines/limits";
 import { firstAnswer } from "./engines/race";
@@ -47,6 +48,8 @@ export type Result = Translation & {
   state: "draft" | "partial" | "final";
   /** What was shown before, to mark what changed. */
   before?: string;
+  /** The same translation seen from its other side, after the cursor moved there. */
+  crossed?: boolean;
 };
 
 export const [source, setSourceText] = createSignal("");
@@ -174,6 +177,48 @@ export function swap(): void {
   });
   if (now) load(now.text, b, a);
   else setDetected(b);
+}
+
+/** The cursor is in the second column: what is written there is translated into the first. */
+export const [crossed, setCrossed] = createSignal(false);
+/** The language was being detected before the cursor moved. */
+let wasDetecting = true;
+
+/**
+ * Moves the cursor to the other text. Both stay where they are; only their parts change, so the one that was the
+ * translation can now be edited. False when there is no translation to write in.
+ */
+export async function cross(): Promise<boolean> {
+  const text = source();
+  const now = text.trim() ? await settled() : undefined;
+  if (source() !== text || (text.trim() && (now?.source !== text || now.state !== "final"))) return false;
+  typed++;
+  cancel();
+  undone.length = 0;
+  const [a, b] = [from(), to()];
+  if (now) {
+    const other: Result = { ...now, source: now.text, text, from: b, to: a, before: undefined, crossed: true };
+    finished.set(keyOf(other.source, b, a, usable(b, a, "live")[0]), other);
+  }
+  batch(() => {
+    if (!crossed()) wasDetecting = !fromChoice();
+    // The second column has a language of its own. The first one goes back to detecting it.
+    setFromChoice(!crossed() || !wasDetecting ? b : undefined);
+    setDetected(b);
+    setCrossed(!crossed());
+    setSettings("targets", baseCode(b), a);
+    if (now) setSourceText(now.text);
+  });
+  return true;
+}
+
+/** Back to writing in the first column. */
+export function uncross(): void {
+  if (!crossed()) return;
+  batch(() => {
+    setCrossed(false);
+    if (wasDetecting) setFromChoice(undefined);
+  });
 }
 
 // ---- Translating
@@ -419,6 +464,8 @@ async function showOthers(quick: boolean, signal: AbortSignal): Promise<void> {
   const a = from();
   const wanted = settings.others && text.length < 1500 ? targets().filter((l) => l !== to()) : [];
   setOthers((old) => old.filter((o) => wanted.includes(o.to)));
+  // The cursor only moved, so what is there still says the same.
+  if (result()?.crossed && others().length === wanted.length) return;
   const put = (to: string, said: string) =>
     !signal.aborted &&
     setOthers((old) => wanted.flatMap((l) => (l === to ? [{ to: l, text: said }] : old.filter((o) => o.to === l))));
@@ -441,7 +488,7 @@ async function showOthers(quick: boolean, signal: AbortSignal): Promise<void> {
     const able = usable(a, l, "live");
     if (able.includes("deepl")) void ask("deepl", l);
     else if (able.includes("gemini") && roomy("gemini", paid("gemini"))) forGemini.push(l);
-    else if (able.includes("google") && settings.keys.google) void ask("google", l);
+    else if (able.includes("google") && googleHasKey()) void ask("google", l);
     else if (!onDevice.includes(l)) setOthers((old) => old.filter((o) => o.to !== l));
   }
   if (!forGemini.length) return;
@@ -466,7 +513,7 @@ let entry: Entry | undefined;
 /** Keeps the translation in the history. Edits of the same text replace each other. */
 export async function remember(saved?: boolean): Promise<Entry | undefined> {
   const now = untrack(result);
-  if (!now || now.state !== "final" || (!settings.history && saved === undefined)) return entry;
+  if (!now || now.state !== "final" || ((now.crossed || !settings.history) && saved === undefined)) return entry;
   const same = entry && related(entry.source, now.source) && entry.from === now.from && entry.to === now.to;
   const changed = !same || entry!.source !== now.source || entry!.text !== now.text;
   if (!changed && (saved === undefined || saved === entry!.saved)) return entry;
@@ -512,7 +559,7 @@ export function replaceResult(text: string): void {
   const now = result();
   if (!now || now.text === text) return;
   undone.push(now.text);
-  setResult({ ...now, text, before: now.text, state: "final" });
+  setResult({ ...now, text, before: now.text, state: "final", crossed: false });
   clearTimeout(afterTimer);
   afterTimer = setTimeout(() => void remember(), 600);
 }

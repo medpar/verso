@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { objectsIn } from "../src/lib/assist";
+import { objectsIn } from "../src/lib/prompts";
 import { geminiGenerate } from "../src/lib/engines/gemini";
 import { cohereGenerate } from "../src/lib/engines/cohere";
 import { googleRests, googleTranslate } from "../src/lib/engines/google";

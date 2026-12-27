@@ -4,7 +4,7 @@ import { settings } from "../lib/settings";
 import { speaking } from "../lib/speech";
 import { sentences } from "../lib/text";
 import { from, source, type as typeText } from "../lib/translator";
-import { bringBack, copy } from "./actions";
+import { bringBack, copy, crossOver } from "./actions";
 import { domRange, mark } from "./highlight";
 import { editor, keepTyping, openFile, setPanel, stopTyping, typing } from "./state";
 
@@ -46,8 +46,9 @@ export function Editor() {
     box.textContent = text.endsWith("\n") ? `${text}\n` : text;
     const selection = getSelection();
     if (document.activeElement === box && selection) {
-      selection.selectAllChildren(box);
-      selection.collapseToEnd();
+      // Inside the text, because a position next to it has no place on the page.
+      if (box.firstChild) selection.collapse(box.firstChild, text.length);
+      else selection.collapse(box, 0);
     }
     place();
   };
@@ -117,6 +118,10 @@ export function Editor() {
       e.preventDefault();
       stopTyping();
       void copy();
+    } else if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      e.preventDefault();
+      stopTyping();
+      void crossOver();
     } else if (e.key === "ArrowUp" && !source()) {
       if (bringBack()) e.preventDefault();
     }

@@ -1,5 +1,6 @@
 import { baseCode, googleCode, normalizeCode } from "../languages";
 import { splitText } from "../text";
+import { served, through } from "./door";
 import { request } from "./http";
 import { EngineError, type RunOptions } from "./types";
 
@@ -42,6 +43,9 @@ export function googleRests(): string | undefined {
   return `Google is limiting this connection. Verso will try it again at ${time}.`;
 }
 
+/** With a key, here or on the server, Google does not pause anyone. */
+const official = (key: string) => !!key || served("google");
+
 export async function googleTranslate(
   text: string,
   from: string | undefined,
@@ -49,7 +53,7 @@ export async function googleTranslate(
   key: string,
   options: RunOptions = {},
 ): Promise<GoogleResult> {
-  return key ? cloud([text], from, to, key, options).then(([r]) => r) : free(text, from, to, options);
+  return official(key) ? cloud([text], from, to, key, options).then(([r]) => r) : free(text, from, to, options);
 }
 
 /** Many short texts at once, in order. */
@@ -60,7 +64,7 @@ export async function googleMany(
   key: string,
   options: RunOptions = {},
 ): Promise<string[]> {
-  if (key) return (await cloud(texts, from, to, key, options)).map((r) => r.text);
+  if (official(key)) return (await cloud(texts, from, to, key, options)).map((r) => r.text);
   // One request with a text per line; when the lines do not come back one to one, ask for each.
   const oneLine = texts.map((t) => t.replace(/\s*\n\s*/g, " "));
   const lines = (await free(oneLine.join("\n"), from, to, options)).text.split("\n");
@@ -139,9 +143,10 @@ async function cloud(
   key: string,
   { signal }: RunOptions,
 ): Promise<GoogleResult[]> {
-  const response = await request("Google", CLOUD, {
+  const { url, headers } = through("google", key, CLOUD, { "X-goog-api-key": key });
+  const response = await request("Google", url, {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-goog-api-key": key },
+    headers: { "Content-Type": "application/json", ...headers },
     body: JSON.stringify({ q, target: googleCode(to), source: from && googleCode(from), format: "text" }),
     signal,
   });

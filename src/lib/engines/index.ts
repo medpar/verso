@@ -5,6 +5,7 @@ import { splitText } from "../text";
 import { COHERE_ASSISTANT_MODEL, cohereGenerate, cohereLanguages } from "./cohere";
 import { deeplSupports, deeplTranslate } from "./deepl";
 import { geminiGenerate, type Prompt } from "./gemini";
+import { served } from "./door";
 import { full, resting } from "./limits";
 import { googleMany, googleRests, googleTranslate, type DictionaryEntry } from "./google";
 import { translationInstructions, translationMessage } from "./prompt";
@@ -27,8 +28,11 @@ export const KEY_PAGES: Record<KeyedEngine, string> = {
   google: "https://console.cloud.google.com/apis/credentials",
 };
 
-/** Google and the on-device engine work without a key. */
-export const hasKey = (id: EngineId) => id === "device" || id === "google" || !!settings.keys[id];
+/** Google and the on-device engine work without a key. The private copy has keys on its server: see account.ts. */
+export const hasKey = (id: EngineId) => id === "device" || id === "google" || !!settings.keys[id] || served(id);
+
+/** Google with a key, which does not pause. */
+export const googleHasKey = () => !!settings.keys.google || served("google");
 
 /** Switched on and with what it needs. An engine that is off gets nothing at all, not even a word to look up. */
 export const turnedOn = (id: EngineId) => hasKey(id) && settings.engines.some((e) => e.id === id && e.mode !== "off");
@@ -44,7 +48,7 @@ export function supports(id: EngineId, from: string, to: string): boolean {
 }
 
 export const paid = (id: EngineId) =>
-  id === "gemini" ? settings.geminiPlan === "paid" : id !== "google" || !!settings.keys.google;
+  id === "gemini" ? settings.geminiPlan === "paid" : id !== "google" || googleHasKey();
 
 /**
  * Engines that can do this direction right now, best first. `mode` narrows them to the ones that run as you type, where
@@ -62,9 +66,7 @@ const matching = (from: string, to: string, mode?: "live"): EngineId[] =>
   settings.engines
     .filter(({ id, mode: m }) => (!mode || m === mode) && turnedOn(id) && supports(id, from, to))
     .map(({ id }) => id)
-    .filter((id) =>
-      id === "device" ? deviceReady(from, to) : id !== "google" || settings.keys.google || !googleRests(),
-    );
+    .filter((id) => (id === "device" ? deviceReady(from, to) : id !== "google" || googleHasKey() || !googleRests()));
 
 export type Translation = {
   text: string;
@@ -114,15 +116,15 @@ export const canAssist = () => turnedOn("gemini") || turnedOn("cohere");
 
 /** Runs a language-model task (options, rewrites, explanations) on Gemini, or on Cohere when Gemini is missing or fails. */
 export async function assist(prompt: Prompt, options: RunOptions = {}): Promise<string> {
-  const gemini = turnedOn("gemini") && settings.keys.gemini;
-  const cohere = turnedOn("cohere") && settings.keys.cohere;
+  const gemini = turnedOn("gemini");
+  const cohere = turnedOn("cohere");
   const onCohere = () => cohereGenerate(prompt, { key: settings.keys.cohere, model: COHERE_ASSISTANT_MODEL }, options);
   if (!gemini) {
     if (cohere && !prompt.media) return onCohere();
     throw new EngineError(`This needs ${prompt.media ? "Gemini" : "Gemini or Cohere"}. Set it up in settings.`, "key");
   }
   try {
-    return await geminiGenerate(prompt, { key: gemini, model: settings.geminiModel }, options);
+    return await geminiGenerate(prompt, { key: settings.keys.gemini, model: settings.geminiModel }, options);
   } catch (e) {
     if (isAbort(e) || !cohere || prompt.media) throw e;
     return onCohere();

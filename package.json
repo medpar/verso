@@ -13,10 +13,14 @@
     "test": "vitest run",
     "models": "node scripts/models.mjs",
     "shots": "node scripts/shots.mjs",
-    "e2e": "node test/e2e.mjs"
+    "e2e": "node test/e2e.mjs",
+    "private": "node --env-file=.env.private scripts/private.mjs",
+    "invite": "node --env-file=.env.private scripts/invite.mjs"
   },
   "dependencies": {
     "@browsermt/bergamot-translator": "^0.4.9",
+    "@simplewebauthn/browser": "^14.2.0",
+    "@simplewebauthn/server": "^14.2.1",
     "eld": "^2.1.1",
     "fflate": "^0.8.4",
     "pdfjs-dist": "^6.5.438",
