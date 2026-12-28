@@ -31,7 +31,13 @@ await context.addInitScript((gemini) => {
     id,
     mode: on.includes(id) ? "live" : "off",
   }));
-  const settings = { languages: ["es", "en", "de", "fr"], notesLanguage: "en", engines, keys: { gemini } };
+  const settings = {
+    languages: ["es", "en", "de", "fr"],
+    notesLanguage: "en",
+    theme: "auto",
+    engines,
+    keys: { gemini },
+  };
   localStorage.setItem("verso.settings", JSON.stringify(settings));
 }, key);
 setTimeout(() => (console.error("Took too long"), process.exit(1)), 58_000).unref();

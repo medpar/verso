@@ -1,7 +1,10 @@
 import { createSignal, lazy, Show, Suspense } from "solid-js";
 import { render } from "solid-js/web";
 import { account, isPrivate, requested, visit } from "./lib/account";
+import { source } from "./lib/translator";
+import { keepFresh } from "./lib/updates";
 import { App } from "./ui/App";
+import { view } from "./ui/state";
 import "./style.css";
 
 const Login = lazy(() => import("./ui/Login").then((m) => ({ default: m.Login })));
@@ -38,7 +41,7 @@ render(
 void visit();
 
 if ("serviceWorker" in navigator && import.meta.env.PROD)
-  window.addEventListener("load", () => void navigator.serviceWorker.register("/sw.js"));
+  keepFresh(() => !source().trim() && view() === "translate" && !request());
 
 // A new version was published while this page was open and one of its parts is gone.
 window.addEventListener("vite:preloadError", () => location.reload());

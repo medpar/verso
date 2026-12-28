@@ -5,9 +5,8 @@
     <title>Verso</title>
     <meta name="description" content="A translator that keeps up with your typing." />
     <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
-    <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#fcfcfc" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#161616" media="(prefers-color-scheme: dark)" />
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#fcfcfc" />
     <meta name="referrer" content="no-referrer" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icon-180.png" />
@@ -15,11 +14,18 @@
     <link rel="preload" href="/fonts/quattro.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/fonts/quattro-bold.woff2" as="font" type="font/woff2" crossorigin />
     <script>
-      // Before the first paint, so a chosen theme never flashes the other one.
+      // Before the first paint, so the page never flashes the other theme. App.tsx calls it again after a change.
+      function paint(theme) {
+        const dark = theme === "dark" || (theme === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+        document.querySelector("[name=color-scheme]").content = dark ? "dark" : "light";
+        document.querySelector("[name=theme-color]").content = dark ? "#161616" : "#fcfcfc";
+      }
       try {
-        const theme = JSON.parse(localStorage.getItem("verso.settings") ?? "{}").theme;
-        if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
-      } catch {}
+        paint(JSON.parse(localStorage.getItem("verso.settings") ?? "{}").theme);
+      } catch {
+        paint();
+      }
       // The page was kept from a version whose files are gone: start again from the server, once.
       addEventListener(
         "error",

@@ -266,6 +266,25 @@ const tests = {
     await page.keyboard.press("Enter");
     await until(WORDS.English);
   },
+  async "light unless the person wants it dark, and it stays"() {
+    // As it was saved when the system decided for everybody.
+    const { page } = await newPage({ theme: "system" }, { colorScheme: "dark" });
+    const paper = () => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
+    const [light, dark] = ["rgb(252, 252, 252)", "rgb(22, 22, 22)"];
+    assert.equal(await paper(), light);
+    await page.keyboard.press(MOD + "+d");
+    assert.equal(await paper(), dark);
+    await page.reload();
+    await page.waitForSelector("[contenteditable]");
+    assert.equal(await paper(), dark);
+    await page.click("text=Settings");
+    await page.click("[aria-label=Theme] >> text=Light");
+    assert.equal(await paper(), light);
+    await page.click("[aria-label=Theme] >> text=Like the system");
+    assert.equal(await paper(), dark);
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.waitForFunction((c) => getComputedStyle(document.documentElement).backgroundColor === c, light);
+  },
   async "links open with their text"() {
     const { until, page } = await newPage({}, { url: `http://localhost:${PORT}/#q=Hola%20a%20todos&from=es&to=de` });
     await until(WORDS.German);

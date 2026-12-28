@@ -360,15 +360,51 @@ function Careful(props: { children: string; sure: string; run: () => void }) {
   );
 }
 
+const attempt = (what: Promise<void>, done?: string) =>
+  what.then(
+    () => done && say(done),
+    (e) => say(e instanceof Error ? e.message : String(e)),
+  );
+const date = (at: number) => new Date(at).toLocaleDateString("en", { day: "numeric", month: "long", year: "numeric" });
+
+/** The extension uses the keys of a private copy, so the public one only says how to get there. */
+function Raycast() {
+  return (
+    <Show
+      when={isPrivate}
+      fallback={
+        <Row name="The extension" help="It needs a private copy of Verso, which has your keys on its server.">
+          <a class="act" href="https://github.com/medpar/verso/tree/main/raycast" target="_blank" rel="noreferrer">
+            How to set it up
+          </a>
+        </Row>
+      }
+    >
+      <Row name="The extension" help="Translates from anywhere on your Mac with these engines. Your keys stay here.">
+        <ul class="plain">
+          <For each={account()?.apps}>
+            {(a) => (
+              <li>
+                {a.name} <span class="note">since {date(a.added)}</span>
+                <Careful sure="Yes, disconnect it" run={() => void attempt(disconnect(a), "Disconnected")}>
+                  Disconnect
+                </Careful>
+              </li>
+            )}
+          </For>
+          <li>
+            <button class="act" onClick={() => (location.href = RAYCAST_CONNECT)}>
+              Connect Raycast
+            </button>
+          </li>
+        </ul>
+      </Row>
+    </Show>
+  );
+}
+
 /** The private copy only: who can come in. */
 function Passkeys() {
-  const attempt = (what: Promise<void>, done?: string) =>
-    what.then(
-      () => done && say(done),
-      (e) => say(e instanceof Error ? e.message : String(e)),
-    );
-  const date = (at: number) =>
-    new Date(at).toLocaleDateString("en", { day: "numeric", month: "long", year: "numeric" });
   return (
     <>
       <h2>Signing in</h2>
@@ -396,25 +432,6 @@ function Passkeys() {
           </li>
         </ul>
       </Row>
-      <Row name="Raycast" help="Translates from anywhere on your Mac with the engines of this copy. No key leaves it.">
-        <ul class="plain">
-          <For each={account()?.apps}>
-            {(a) => (
-              <li>
-                {a.name} <span class="note">since {date(a.added)}</span>
-                <Careful sure="Yes, disconnect it" run={() => void attempt(disconnect(a), "Disconnected")}>
-                  Disconnect
-                </Careful>
-              </li>
-            )}
-          </For>
-          <li>
-            <button class="act" onClick={() => (location.href = RAYCAST_CONNECT)}>
-              Connect Raycast
-            </button>
-          </li>
-        </ul>
-      </Row>
       <Row name="This browser" help="Stays signed in until you sign out here.">
         <button class="act" onClick={() => void attempt(signOut())}>
           Sign out
@@ -437,8 +454,46 @@ export function Settings() {
   return (
     <section class="settings" aria-label="Settings">
       <h2 ref={first} tabindex={-1}>
-        Languages
+        Look and sound
       </h2>
+      <Row name="Theme">
+        <Words
+          label="Theme"
+          value={settings.theme}
+          options={[
+            ["light", "Light"],
+            ["dark", "Dark"],
+            ["auto", "Like the system"],
+          ]}
+          onChange={(v) => setSettings("theme", v)}
+        />
+      </Row>
+      <Row name="Text size">
+        <Words
+          label="Text size"
+          value={settings.size}
+          options={[
+            ["small", "Small"],
+            ["medium", "Medium"],
+            ["large", "Large"],
+          ]}
+          onChange={(v) => setSettings("size", v)}
+        />
+      </Row>
+      <Row name="Voice" help="Listening twice to the same text reads it slowly.">
+        <Words
+          label="Voice speed"
+          value={settings.voiceSpeed}
+          options={[
+            [0.8, "Slow"],
+            [1, "Normal"],
+            [1.25, "Fast"],
+          ]}
+          onChange={(v) => setSettings("voiceSpeed", v)}
+        />
+      </Row>
+
+      <h2>Languages</h2>
       <Row
         name="Your languages"
         help="Text in the first goes into the second, and everything else into the first. Verso remembers when you choose another."
@@ -467,6 +522,9 @@ export function Settings() {
         The first one that works gives the translation. The device shows a draft while the others think.
       </p>
       <Engines />
+
+      <h2>Raycast</h2>
+      <Raycast />
 
       <h2>Your style</h2>
       <Row name="Tone">
@@ -536,44 +594,6 @@ export function Settings() {
       </Row>
       <Row name="Focus" help="Brings out the sentence you are writing.">
         <Words label="Focus" value={settings.focus} options={yes} onChange={(v) => setSettings("focus", v)} />
-      </Row>
-
-      <h2>Look and sound</h2>
-      <Row name="Theme">
-        <Words
-          label="Theme"
-          value={settings.theme}
-          options={[
-            ["system", "Like the system"],
-            ["light", "Light"],
-            ["dark", "Dark"],
-          ]}
-          onChange={(v) => setSettings("theme", v)}
-        />
-      </Row>
-      <Row name="Text size">
-        <Words
-          label="Text size"
-          value={settings.size}
-          options={[
-            ["small", "Small"],
-            ["medium", "Medium"],
-            ["large", "Large"],
-          ]}
-          onChange={(v) => setSettings("size", v)}
-        />
-      </Row>
-      <Row name="Voice" help="Listening twice to the same text reads it slowly.">
-        <Words
-          label="Voice speed"
-          value={settings.voiceSpeed}
-          options={[
-            [0.8, "Slow"],
-            [1, "Normal"],
-            [1.25, "Fast"],
-          ]}
-          onChange={(v) => setSettings("voiceSpeed", v)}
-        />
       </Row>
 
       <h2>Shortcuts</h2>

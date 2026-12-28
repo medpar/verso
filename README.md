@@ -76,7 +76,8 @@ Every action has one letter. While you write, hold <kbd>Control</kbd> on a Mac o
 | <kbd>R</kbd>     | Rewrite                 | <kbd>L</kbd>                 | Listen              |
 | <kbd>Q</kbd>     | Explain                 | <kbd>S</kbd>                 | Save                |
 | <kbd>M</kbd>     | Compare engines         | <kbd>Y</kbd>                 | History             |
-| <kbd>O</kbd>     | Open a file             | <kbd>⌘K</kbd>                | Everything else     |
+| <kbd>O</kbd>     | Open a file             | <kbd>D</kbd>                 | Light or dark       |
+| <kbd>⌘K</kbd>    | Everything else         |                              |                     |
 
 ## How it works
 

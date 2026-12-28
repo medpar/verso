@@ -1,4 +1,4 @@
-import { createEffect, createRoot } from "solid-js";
+import { createEffect, createRoot, createSignal } from "solid-js";
 import { createStore, reconcile, unwrap } from "solid-js/store";
 import { baseCode, normalizeCode } from "./languages";
 import type { EngineId, Tone } from "./engines/types";
@@ -31,7 +31,7 @@ export type Settings = {
   startWith: "nothing" | "clipboard";
   others: boolean;
   history: boolean;
-  theme: "system" | "light" | "dark";
+  theme: "light" | "dark" | "auto";
   size: "small" | "medium" | "large";
   focus: boolean;
   voiceSpeed: number;
@@ -67,7 +67,7 @@ export function defaults(): Settings {
     startWith: "nothing",
     others: true,
     history: true,
-    theme: "system",
+    theme: "light",
     size: "medium",
     focus: true,
     voiceSpeed: 1,
@@ -93,6 +93,8 @@ function complete(saved: Partial<Settings>, base: Settings): Settings {
     ...base,
     ...saved,
     keys: { ...base.keys, ...saved.keys },
+    // Before light was the default, everybody had "system" here without choosing it.
+    theme: ["light", "dark", "auto"].includes(saved.theme ?? "") ? saved.theme! : base.theme,
     engines: [...engines, ...base.engines.filter((b) => !engines.some((e) => e.id === b.id))],
   };
 }
@@ -119,6 +121,12 @@ export function importSettings(saved: Partial<Settings>): void {
 export function resetSettings(): void {
   setSettings(reconcile(defaults()));
 }
+
+const system = matchMedia("(prefers-color-scheme: dark)");
+const [night, setNight] = createSignal(system.matches);
+system.addEventListener("change", (e) => setNight(e.matches));
+/** Whether the page is dark right now. */
+export const isDark = () => settings.theme === "dark" || (settings.theme === "auto" && night());
 
 export const glossary = (): [string, string][] =>
   settings.glossary.split("\n").flatMap((line) => {

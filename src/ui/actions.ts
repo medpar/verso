@@ -1,7 +1,8 @@
 import { batch } from "solid-js";
 import { canAssist, usable } from "../lib/engines";
 import { languageName, ownName } from "../lib/languages";
-import { setSettings, settings } from "../lib/settings";
+import { isPrivate, RAYCAST_CONNECT } from "../lib/account";
+import { isDark, setSettings, settings } from "../lib/settings";
 import { dictate, listening, speak, speaking, stopSpeaking } from "../lib/speech";
 import {
   chooseTarget,
@@ -42,6 +43,8 @@ export type ActionId =
   | "listen-source"
   | "dictate"
   | "open"
+  | "theme"
+  | "raycast"
   | "history"
   | "settings"
   | "link"
@@ -104,6 +107,23 @@ export const ACTIONS: Action[] = [
   },
   { id: "dictate", label: () => (listening() ? "Stop dictating" : "Dictate"), key: "v", run: startDictation },
   { id: "open", label: () => "Open an image or document", key: "o", run: pickFile },
+  {
+    id: "theme",
+    label: () => (isDark() ? "Light theme" : "Dark theme"),
+    key: "d",
+    run: () => setSettings("theme", isDark() ? "light" : "dark"),
+  },
+  // The extension uses the keys of a private copy.
+  ...(isPrivate
+    ? [
+        {
+          id: "raycast" as const,
+          label: () => "Connect Raycast",
+          key: "",
+          run: () => (location.href = RAYCAST_CONNECT),
+        },
+      ]
+    : []),
   { id: "history", label: () => "History", key: "y", run: () => go("history") },
   { id: "settings", label: () => "Settings", key: ",", run: () => go("settings") },
   { id: "link", label: () => "Copy a link to this translation", key: "u", run: need(() => void copyLink()) },
@@ -298,7 +318,7 @@ export function onKey(e: KeyboardEvent): void {
     e.preventDefault();
     return void setChooser("actions");
   }
-  if (view() !== "translate" && !["y", ",", "o"].includes(key)) return;
+  if (view() !== "translate" && !["y", ",", "o", keyFor(action("theme"))].includes(key)) return;
   if (/^[1-9]$/.test(key)) {
     const target = targets()[Number(key) - 1];
     if (!target) return;

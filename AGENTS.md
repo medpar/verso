@@ -106,6 +106,8 @@ CI runs `check`, `build` and `e2e`, and GitHub Pages publishes the website. The 
 ### Interface
 
 - Everything works with the keyboard, on a screen 375 px wide, in the dark, and with reduced motion.
+- The page is light unless the person chooses otherwise. `paint` in `index.html` applies it before the first paint.
+- The page opens from the cache, so a new version shows the next time. `updates.ts` loads it by itself while the page is hidden and empty, and otherwise offers it at the foot.
 - Tab moves the cursor to the other text. The columns stay where they are and change parts: `crossed` in `translator.ts` says that the person writes in the second one.
 - A new action is one line in `ACTIONS`. It then has a shortcut, a place in the list of actions and a row in settings.
 - Blue marks where the person is: the caret, the choice, what just changed. It is never decoration.

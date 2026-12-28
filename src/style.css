@@ -47,19 +47,6 @@
   --wash: #00b4f02e;
   --red: #ff8a78;
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    --paper: #161616;
-    --ink: #dedede;
-    --soft: #969696;
-    --faint: #565656;
-    --line: #2c2c2c;
-    --blue-ink: #4cc9f5;
-    --wash: #00b4f02e;
-    --red: #ff8a78;
-  }
-}
 :root[data-size="small"] {
   --size: 21px;
   --list: 17px;
@@ -188,7 +175,10 @@ footer {
   transition: color 0.15s;
   position: relative;
 }
-/* Words are small targets; let the space around them count. */
+/* Words are small targets; let the space around them count. Without a position of its own, that space would be the page. */
+:is(header, footer, .words) button {
+  position: relative;
+}
 :is(header, footer, .words) button::before {
   content: "";
   position: absolute;
@@ -436,7 +426,7 @@ main {
 }
 .aside button,
 .panel .note button,
-button.act {
+:is(button, a).act {
   color: var(--blue-ink);
 }
 .aside button {

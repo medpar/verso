@@ -1,9 +1,10 @@
 import { createEffect, createMemo, For, lazy, onCleanup, onMount, Show, Suspense } from "solid-js";
 import { ENGINE_NAMES } from "../lib/engines";
 import { languageName, normalizeCode, shortName } from "../lib/languages";
-import { settings } from "../lib/settings";
+import { isDark, settings } from "../lib/settings";
 import { listening } from "../lib/speech";
 import { isUrl, wordCount } from "../lib/text";
+import { outdated } from "../lib/updates";
 import {
   chooseTarget,
   downloading,
@@ -132,6 +133,9 @@ function Footer() {
               when={result() && notice()}
               fallback={
                 <>
+                  <Show when={outdated() && !source()}>
+                    <button onClick={() => location.reload()}>Load the new version</button>
+                  </Show>
                   <Show when={listening()}>
                     <span class="live">Listening</span>
                   </Show>
@@ -212,8 +216,7 @@ function openLink(): boolean {
 export function App() {
   createEffect(() => {
     const root = document.documentElement;
-    if (settings.theme === "system") delete root.dataset.theme;
-    else root.dataset.theme = settings.theme;
+    paint(isDark() ? "dark" : "light");
     root.dataset.size = settings.size;
   });
   createEffect(() => {
