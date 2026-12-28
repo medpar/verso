@@ -49,28 +49,41 @@ export function objectsIn<T>(json: string): T[] {
   return out;
 }
 
-/** Other ways to say one part of a translation. */
+/** Other ways to say one part of a translation. With `reasons`, one for each of them. */
 export function phrasePrompt(
   { source, from, to }: Pair,
   sentence: string,
   part: Range,
   wish: string,
   person: Person,
+  reasons: readonly Rewrite[] = [],
 ): Prompt {
+  const each = wish ? [] : reasons;
   const marked = `${sentence.slice(0, part.start)}⟦${sentence.slice(part.start, part.end)}⟧${sentence.slice(part.end)}`;
   return {
     system: [
       `You help polish a translation from ${languageName(from)} into ${languageName(to)}.`,
       wish
         ? "Rewrite the part between ⟦ and ⟧ as the person wishes. Give up to 3 versions, best first."
-        : "Give up to 6 other ways to say the part between ⟦ and ⟧, best first. Keep the meaning of the source, sound native and differ from each other in wording, register or nuance.",
+        : each.length
+          ? `Give ${each.length} other ways to say the part between ⟦ and ⟧, one for each \`reason\` and in this order. Keep the meaning of the source, sound native, and make each one differ from the part and from the others.\n${each.map((id) => `${id}: ${REWRITES[id][1]}`).join("\n")}`
+          : "Give up to 6 other ways to say the part between ⟦ and ⟧, best first. Keep the meaning of the source, sound native and differ from each other in wording, register or nuance.",
       "`text`: only what replaces the marked part. `full`: the whole sentence with it, without ⟦⟧, changing other words only where grammar demands it.",
-      `\`note\`: one to four words in ${notes(person)} on what makes it different, such as register, region or nuance.`,
-      style(person),
+      !each.length &&
+        `\`note\`: one to four words in ${notes(person)} on what makes it different, such as register, region or nuance.`,
+      // A reason such as "more formal" says the tone by itself.
+      style(each.length ? { ...person, tone: "auto" } : person),
       DATA,
-    ].join("\n"),
+    ]
+      .filter(Boolean)
+      .join("\n"),
     input: JSON.stringify({ source: source.slice(0, 4000), sentence: marked, ...(wish ? { wish } : {}) }),
-    schema: list("options", { text: STRING, note: STRING, full: STRING }),
+    schema: list("options", {
+      ...(each.length ? { reason: { type: "string", enum: each } } : {}),
+      text: STRING,
+      ...(each.length ? {} : { note: STRING }),
+      full: STRING,
+    }),
   };
 }
 
@@ -95,6 +108,9 @@ export const REWRITES = {
   casual: ["More casual", "Make it relaxed, as to a friend."],
 } as const;
 export type Rewrite = keyof typeof REWRITES;
+
+/** Why someone would want another wording for a phrase. */
+export const REASONS: readonly Rewrite[] = ["natural", "shorter", "formal", "casual"];
 
 /** Rewrites a text in its own language. `original` is what it was translated from, to keep the meaning. */
 export const rewritePrompt = (

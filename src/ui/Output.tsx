@@ -2,7 +2,7 @@ import { createEffect, createMemo, createSignal, For, Match, on, onCleanup, onMo
 import { bcp47, direction, languageName } from "../lib/languages";
 import { settings } from "../lib/settings";
 import { speaking } from "../lib/speech";
-import { differences, sentences, snap, wordAt, words, type Range } from "../lib/text";
+import { differences, sentences, snap, wordAt, words, type Range, type Word } from "../lib/text";
 import {
   chooseTarget,
   downloading,
@@ -17,8 +17,17 @@ import {
 } from "../lib/translator";
 import { copy, crossOver } from "./actions";
 import { placeholder, sentenceAt } from "./Editor";
-import { domRange, mark, pointAt } from "./highlight";
-import { AskPanel, BackPanel, ComparePanel, OptionsPanel, RewritePanel, moveChoice, pickChoice } from "./panels";
+import { domRange, domRanges, mark, pointAt } from "./highlight";
+import {
+  AskPanel,
+  BackPanel,
+  ComparePanel,
+  OptionsPanel,
+  RewritePanel,
+  moveChoice,
+  pickChoice,
+  previews,
+} from "./panels";
 import { copies, panel, setPanel, typing } from "./state";
 import { WordCard } from "./WordCard";
 
@@ -35,45 +44,78 @@ export function Output() {
   const shown = () => preview()?.text ?? result()?.text ?? "";
   const list = createMemo(() => words(shown(), to()));
 
-  const picked = (): Range | undefined => {
+  const pickedIn = (version: Preview | undefined): Range | undefined => {
     const open = panel();
-    return open?.kind === "options" ? (preview()?.pick ?? open.range) : undefined;
+    return open?.kind === "options" ? (version?.pick ?? open.range) : undefined;
   };
+  const picked = () => pickedIn(preview());
 
-  /**
-   * Puts the text on the page. An open list sits right below the line of the chosen words, with the rest of the text
-   * after it.
-   */
-  const lay = () => {
-    const text = shown();
-    const range = picked();
+  /** An open list sits right below the line of the chosen words, with the rest of the text after it. */
+  const place = (text: string, range: Range | undefined, all: Word[]) => {
     if (head.data !== text) head.data = text;
     if (tail.length) tail.data = "";
-    if (range) {
-      const cut = lineEnd(range.end, text);
-      if (cut < text.length) {
-        head.data = text.slice(0, cut);
-        tail.data = text.slice(cut);
+    if (!range) return;
+    const cut = lineEnd(range.end, text, all);
+    if (cut >= text.length) return;
+    head.data = text.slice(0, cut);
+    tail.data = text.slice(cut);
+  };
+
+  /** How far down the list starts with the longest of its wordings. */
+  let lowest = 0;
+  /** Puts the text on the page. The list stays where it is, so nothing moves under the pointer. */
+  const lay = () => {
+    slot.style.marginTop = "";
+    place(shown(), picked(), list());
+    if (lowest) slot.style.marginTop = `${Math.max(0, lowest - slot.offsetTop)}px`;
+    paint();
+  };
+  const measure = () => {
+    lowest = 0;
+    const versions = previews();
+    if (versions.length) {
+      slot.style.marginTop = "";
+      const plain = { text: result()?.text ?? "" };
+      for (const version of [plain, ...versions]) {
+        const range = pickedIn(version);
+        place(version.text, range, range ? words(version.text, to()) : []);
+        lowest = Math.max(lowest, slot.offsetTop);
       }
     }
-    paint();
+    lay();
+  };
+
+  const bottomOf = (at: number) => domRange(nodes, { start: at, end: at + 1 }).getClientRects()[0]?.bottom ?? 0;
+
+  /** The range without the spaces where a line ends, because a line under them would stick out. */
+  const underlined = (range: Range): globalThis.Range[] => {
+    const out: globalThis.Range[] = [];
+    let start = range.start;
+    for (const { index, 0: space } of shown().slice(range.start, range.end).matchAll(/\s+/g)) {
+      const [end, next] = [range.start + index, range.start + index + space.length];
+      if (end <= start || next >= range.end || Math.abs(bottomOf(end - 1) - bottomOf(next)) < 2) continue;
+      out.push(...domRanges(nodes, { start, end }));
+      start = next;
+    }
+    return [...out, ...domRanges(nodes, { start, end: range.end })];
   };
 
   /** Where the line that holds an offset ends. */
-  const lineEnd = (offset: number, text: string): number => {
-    const bottomOf = (at: number) => domRange([head], { start: at, end: at + 1 }).getClientRects()[0]?.bottom ?? 0;
+  const lineEnd = (offset: number, text: string, all: Word[]): number => {
     const bottom = bottomOf(Math.max(0, offset - 1));
     if (!bottom) return text.length;
     const lineBreak = text.indexOf("\n", offset);
     const limit = lineBreak < 0 ? text.length : lineBreak + 1;
-    const next = list().find((w) => w.start >= offset && (w.start >= limit || bottomOf(w.start) > bottom + 2));
+    const next = all.find((w) => w.start >= offset && (w.start >= limit || bottomOf(w.start) > bottom + 2));
     return Math.min(next?.start ?? text.length, limit);
   };
 
   const paint = () => {
     const text = shown();
     const range = picked();
-    mark("pick", range ? [domRange(nodes, range)] : []);
+    mark("pick", range ? underlined(range) : []);
+    const news = preview() ? differences(result()?.text ?? "", text).map((d) => d.after) : [];
+    mark("new", news.filter((r) => r.end > r.start).flatMap(underlined));
     const at = sentenceAt();
     let dim: Range[] = [];
     if (range) dim = sentences(text, to()).filter((s) => s.end <= range.start || s.start >= range.end);
@@ -83,13 +125,14 @@ export function Output() {
     }
     mark(
       "dim-result",
-      dim.map((r) => domRange(nodes, r)),
+      dim.flatMap((r) => domRanges(nodes, r)),
     );
     const now = speaking();
     mark("said", now?.what === "result" && now.word ? [domRange(nodes, now.word)] : []);
   };
 
   createEffect(on([shown, panel, preview], lay));
+  createEffect(on(previews, measure, { defer: true }));
   createEffect(on([typing, sentenceAt, speaking], paint, { defer: true }));
   // A panel that closes takes its preview with it.
   createEffect(on(panel, () => setPreview(undefined)));
@@ -102,10 +145,7 @@ export function Output() {
       box.classList.remove("changing");
       const changes = now?.before && now.state === "final" ? differences(now.before, now.text) : [];
       const ranges = changes.map((d) => d.after).filter((r) => r.end > r.start);
-      mark(
-        "change",
-        ranges.map((r) => domRange(nodes, r)),
-      );
+      mark("change", ranges.flatMap(underlined));
       if (!ranges.length) return;
       void box.offsetWidth;
       box.classList.add("changing");
@@ -128,7 +168,7 @@ export function Output() {
   onMount(() => {
     box.prepend(head);
     box.append(tail);
-    const resized = new ResizeObserver(() => panel()?.kind === "options" && lay());
+    const resized = new ResizeObserver(() => panel() && measure());
     resized.observe(box);
     onCleanup(() => resized.disconnect());
   });
@@ -215,7 +255,7 @@ export function Output() {
       if (!panel()) return;
       e.preventDefault();
       moveChoice(e.key === "ArrowDown" ? 1 : -1);
-    } else if (e.key === "Enter") {
+    } else if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement)) {
       e.preventDefault();
       if (!pickChoice()) void copy();
     }
@@ -235,7 +275,11 @@ export function Output() {
       <div
         ref={box}
         class="text out"
-        classList={{ stale: working() && !!result() && result()!.source !== source(), empty: !shown() }}
+        classList={{
+          stale: working() && !!result() && result()!.source !== source(),
+          empty: !shown(),
+          trying: !!preview(),
+        }}
         tabindex={result() ? 0 : -1}
         role="group"
         aria-label={result() ? `Translation in ${languageName(to())}. Arrow keys choose words.` : "Translation"}

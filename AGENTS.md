@@ -109,6 +109,9 @@ CI runs `check`, `build` and `e2e`, and GitHub Pages publishes the website. The 
 - The page is light unless the person chooses otherwise. `paint` in `index.html` applies it before the first paint.
 - The page opens from the cache, so a new version shows the next time. `updates.ts` loads it by itself while the page is hidden and empty, and otherwise offers it at the foot.
 - Tab moves the cursor to the other text. The columns stay where they are and change parts: `crossed` in `translator.ts` says that the person writes in the second one.
+- Every list of wordings reads the same way: why on the left, what on the right, and only the words that change stand out. `Panel` and `Choices` in `panels.tsx` do it. Pointing at a row or using the arrows shows it in the text.
+- Rows of a list never move. What is on its way has its place from the start (a choice without `run`), and `measure` in `Output.tsx` leaves room for the longest wording.
+- A phrase of three words or more gets one wording for each of the `REASONS` in `prompts.ts`. A word gets up to six, each with a note.
 - A new action is one line in `ACTIONS`. It then has a shortcut, a place in the list of actions and a row in settings.
 - Blue marks where the person is: the caret, the choice, what just changed. It is never decoration.
 - No cards, boxes, pills, icons or shadows. Space and weight do that work.

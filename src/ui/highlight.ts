@@ -1,12 +1,15 @@
 import type { Range as TextRange } from "../lib/text";
 
 /** Marks parts of a text without touching the DOM. The colours are in style.css under ::highlight(). */
-export type Mark = "pick" | "hover" | "change" | "said" | "dim-result" | "dim-source" | "said-source";
+export type Mark = "pick" | "new" | "hover" | "change" | "said" | "dim-result" | "dim-source" | "said-source";
 
 export function mark(name: Mark, ranges: globalThis.Range[]): void {
   if (!("highlights" in CSS)) return;
-  if (ranges.length) CSS.highlights.set(name, new Highlight(...ranges));
-  else CSS.highlights.delete(name);
+  if (!ranges.length) return void CSS.highlights.delete(name);
+  const highlight = new Highlight(...ranges);
+  // The new words lie inside the chosen ones, and their line goes over the other.
+  highlight.priority = name === "new" ? 1 : 0;
+  CSS.highlights.set(name, highlight);
 }
 
 /** A DOM range for an offset range over consecutive text nodes. */
@@ -24,6 +27,18 @@ export function domRange(nodes: Text[], { start, end }: TextRange): globalThis.R
   range.setStart(...at(start));
   range.setEnd(...at(end));
   return range;
+}
+
+/** The same with a range for each node, to mark the text and not what is between the nodes. */
+export function domRanges(nodes: Text[], { start, end }: TextRange): globalThis.Range[] {
+  const out: globalThis.Range[] = [];
+  let before = 0;
+  for (const node of nodes) {
+    const part = { start: Math.max(0, start - before), end: Math.min(node.length, end - before) };
+    if (part.end > part.start) out.push(domRange([node], part));
+    before += node.length;
+  }
+  return out;
 }
 
 /** The node and offset under a point, in all browsers. */

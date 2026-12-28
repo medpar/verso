@@ -116,7 +116,7 @@ const shots = {
       return [x + width / 2, y + height / 2];
     });
     await page.mouse.click(...at);
-    await page.waitForFunction(() => document.querySelectorAll(".panel li").length > 3);
+    await page.waitForFunction(() => document.querySelectorAll(".panel li[aria-disabled=false]").length > 3);
     await page.mouse.move(640, 700);
     await page.waitForTimeout(1500);
     await save(page, "options");

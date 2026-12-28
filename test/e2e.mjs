@@ -44,6 +44,20 @@ function answer({ system_instruction: system, input, response_format: format }) 
     return Object.fromEntries(
       Object.entries(format.schema.properties).map(([code, { description }]) => [code, WORDS[description]]),
     );
+  if (/one for each `reason`/.test(system))
+    return {
+      options: [
+        { reason: "natural", text: "give you a call tomorrow", full: "I will give you a call tomorrow." },
+        { reason: "shorter", text: "call tomorrow", full: "I will call tomorrow." },
+        {
+          reason: "formal",
+          text: "contact you by telephone tomorrow, whenever it is most convenient for you and for everybody else",
+          full: "I will contact you by telephone tomorrow, whenever it is most convenient for you and for everybody else.",
+        },
+        // The same as what is there: not another way to say it.
+        { reason: "casual", text: "call you tomorrow", full: "I will call you tomorrow." },
+      ],
+    };
   if (/other ways to say the part|as the person wishes/.test(system))
     return {
       options: [
@@ -66,6 +80,7 @@ function answer({ system_instruction: system, input, response_format: format }) 
     };
   if (/JSON array/.test(system)) return { texts: JSON.parse(input).map((t) => t.toUpperCase()) };
   const language = /into (\w+)/.exec(system)[1];
+  if (/^Gracias/.test(input)) return "Thank you. I will never forget everything that you have done for us this year.";
   return input.trim() === "banco" ? "bank" : WORDS[language];
 }
 
@@ -127,6 +142,9 @@ async function newPage(settings = {}, { url = `http://localhost:${PORT}/`, withi
   const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
   return { page, out, until, clipboard, asked, context };
 }
+
+/** A choice that is there, and not a place kept for one that is on its way. */
+const READY = ".panel li[aria-disabled=false]";
 
 const tests = {
   async "type, translate, copy with Enter"() {
@@ -203,7 +221,7 @@ const tests = {
     await until(WORDS.English);
     await page.keyboard.press(MOD + "+g");
     for (const key of ["ArrowRight", "ArrowRight", "ArrowRight"]) await page.keyboard.press(key);
-    await page.waitForSelector(".panel li");
+    await page.waitForSelector(READY);
     await page.keyboard.press("ArrowDown");
     await until("I will ring you tomorrow.");
     await page.keyboard.press("ArrowDown");
@@ -219,8 +237,67 @@ const tests = {
       return [x + width / 2, y + height / 2];
     });
     await page.mouse.click(...at);
-    await page.click(".panel li:first-child");
+    await page.click(READY);
     await until("I will ring you tomorrow.");
+    await page.keyboard.press("z");
+    await until(WORDS.English);
+  },
+  async "a phrase gets one wording for each reason, and the list stays still"() {
+    const { page, until } = await newPage();
+    await page.keyboard.type("Mañana te llamo.");
+    await until(WORDS.English);
+    await page.keyboard.press(MOD + "+g");
+    for (const key of ["ArrowRight", "ArrowRight", "Shift+ArrowRight", "Shift+ArrowRight"])
+      await page.keyboard.press(key);
+    const why = () => page.locator(".panel .why").allTextContents();
+    // The reasons are there before the wordings.
+    assert.deepEqual(await why(), ["More natural", "Shorter", "More formal", "More casual"]);
+    await page.waitForFunction(() => document.querySelector(".panel [role=listbox]").ariaBusy === "false");
+    assert.deepEqual(await why(), ["More natural", "Shorter", "More formal"]);
+    assert.deepEqual(await page.locator(".panel li:first-child b").allTextContents(), ["give", "a call"]);
+
+    const top = () => page.evaluate(() => document.querySelector(".panel").getBoundingClientRect().top);
+    await page.waitForTimeout(250);
+    const before = await top();
+    for (const [n, text] of [
+      [2, "I will call tomorrow."],
+      [3, "I will contact you by telephone tomorrow, whenever it is most convenient for you and for everybody else."],
+      [1, "I will give you a call tomorrow."],
+    ]) {
+      await page.hover(`.panel li:nth-child(${n})`);
+      await until(text);
+      assert.ok(Math.abs((await top()) - before) < 1, "The list moved");
+    }
+    await page.click("text=Keep yours");
+    await until(WORDS.English);
+    assert.equal(await page.locator(".panel").count(), 0);
+  },
+  async "the list is not dimmed with the sentences around it"() {
+    const { page } = await newPage();
+    await page.keyboard.insertText("Gracias. Nunca olvidaré todo lo que habéis hecho por nosotros este año.");
+    await page.waitForFunction(() => document.querySelector(".out").textContent.startsWith("Thank you."));
+    await page.keyboard.press(MOD + "+g");
+    await page.waitForSelector(READY);
+    const dimmed = await page.evaluate(() =>
+      [...CSS.highlights.get("dim-result")].map((r) => [
+        r.toString(),
+        r.intersectsNode(document.querySelector(".panel")),
+      ]),
+    );
+    assert.ok(dimmed.length >= 2 && dimmed.every(([text, list]) => text && !list), JSON.stringify(dimmed));
+  },
+  async "three versions, tried before one is used"() {
+    const { page, until } = await newPage();
+    await page.keyboard.type("Mañana te llamo.");
+    await until(WORDS.English);
+    await page.keyboard.press(MOD + "+r");
+    await page.click("text=Three versions");
+    await page.waitForSelector(".panel li:has-text('formal')");
+    await page.keyboard.press("ArrowDown");
+    await until("Expect my call tomorrow.");
+    await page.click("text=Use it");
+    await until("Expect my call tomorrow.");
+    assert.equal(await page.locator(".panel").count(), 0);
     await page.keyboard.press("z");
     await until(WORDS.English);
   },

@@ -52,14 +52,15 @@ export function WordCard() {
   return (
     <Show when={list().length}>
       <dl class="card">
+        <h3>What it can mean</h3>
         <For each={list()}>
           {(s) => (
-            <div>
+            <div class="row-of-two">
               <dt>
+                <span class="why">{[s.pos, s.note].filter(Boolean).join(", ")}</span>
                 <button lang={bcp47(to())} onClick={() => replaceResult(s.word!)}>
                   {s.word}
                 </button>
-                <span class="note">{[s.pos, s.note].filter(Boolean).join(", ")}</span>
               </dt>
               <Show when={s.example}>
                 <dd>

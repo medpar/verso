@@ -135,6 +135,22 @@ export function differences(before: string, after: string): { before: Range; aft
   return out;
 }
 
+/** A text in pieces, each with the same words as `before` or with new ones. */
+export function pieces(before: string, after: string): { text: string; fresh: boolean }[] {
+  const out: { text: string; fresh: boolean }[] = [];
+  let done = 0;
+  const add = (end: number, fresh: boolean) => {
+    if (end > done) out.push({ text: after.slice(done, end), fresh });
+    done = Math.max(done, end);
+  };
+  for (const { after: at } of differences(before, after)) {
+    add(at.start, false);
+    add(at.end, true);
+  }
+  add(after.length, false);
+  return out;
+}
+
 /** What `other` says in the place of `range`, a phrase of `text`. Undefined when it says the same or cannot be told. */
 export function counterpart(text: string, range: Range, other: string): string | undefined {
   const touching = differences(text, other).filter((d) => d.before.end > range.start && d.before.start < range.end);

@@ -404,9 +404,14 @@ main {
   text-decoration: underline 3px var(--glow);
   text-underline-offset: 0.24em;
 }
-::highlight(pick) {
+::highlight(pick),
+::highlight(new) {
   text-decoration: underline 3px var(--blue);
   text-underline-offset: 0.24em;
+}
+/* While trying a wording, its new words stand out from the rest of the choice. */
+.trying::highlight(pick) {
+  text-decoration-color: #00b4f04d;
 }
 ::highlight(dim-result),
 ::highlight(dim-source) {
@@ -455,47 +460,138 @@ main {
 .panel {
   overflow: hidden;
   min-height: 0;
-  margin: 10px 0 18px;
-  padding-left: 18px;
-  border-left: 3px solid var(--blue);
+  /* Rows are a little wider than the text, so that theirs starts where the text does. */
+  margin: 14px -10px 26px;
+  padding: 0 10px 8px;
   font-size: var(--list);
-  line-height: 1.75;
+  line-height: 1.5;
   letter-spacing: 0;
+  container-type: inline-size;
+}
+:is(.panel, .card) h3 {
+  font-size: var(--small);
+  line-height: 1.5;
+  margin-bottom: 5px;
+}
+.panel ul + h3 {
+  margin-top: 16px;
+}
+/* Why on the left, what on the right. */
+.row-of-two {
+  display: grid;
+  grid-template-columns: calc(var(--small) * 8.8) minmax(0, 1fr);
+  column-gap: 18px;
+  align-items: baseline;
+}
+/* Words leave more room for the notes about them. */
+.short .row-of-two {
+  grid-template-columns: calc(var(--small) * 13) minmax(0, 1fr);
+}
+.why {
+  font-size: var(--small);
+}
+.why::first-letter {
+  text-transform: uppercase;
+}
+.why small {
+  display: block;
+  font-size: inherit;
+  color: var(--soft);
 }
 .panel li {
   cursor: pointer;
-  line-height: 1.5;
-  padding-block: 2.5px;
-  margin-left: -18px;
-  padding-left: 18px;
-  text-wrap: pretty;
+  margin-inline: -10px;
+  padding: 4px 10px;
+  scroll-margin-block: 84px;
 }
-.panel li .note,
-.chooser .note {
-  margin-left: 14px;
+.panel li[aria-disabled="true"] {
+  cursor: default;
 }
 .panel li[aria-selected="true"] {
-  background: linear-gradient(90deg, var(--wash), transparent 85%);
+  background: var(--wash);
 }
-@media (hover: hover) {
-  .panel li:hover {
-    color: var(--blue-ink);
+.no-why .row-of-two {
+  grid-template-columns: minmax(0, 1fr);
+}
+.no-why .why:empty {
+  display: none;
+}
+.what,
+.ghost {
+  color: var(--soft);
+  text-wrap: pretty;
+}
+/* Only what changes stands out. */
+.what b {
+  color: var(--ink);
+  font-weight: 400;
+}
+.ghost {
+  color: var(--line);
+  animation: wait 0.9s infinite alternate ease-in-out;
+}
+@keyframes wait {
+  to {
+    opacity: 0.45;
   }
 }
-.panel.wide li,
+@container (max-width: 400px) {
+  .row-of-two,
+  .short .row-of-two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .panel.wide p {
   line-height: 1.55;
   padding-block: 5px;
 }
-.panel.wide li .note {
-  display: block;
-  margin: 0;
-}
 .panel input {
   display: block;
   width: 100%;
-  line-height: inherit;
+  margin-top: 12px;
+  padding-bottom: 3px;
+  border-bottom: 1px solid var(--line);
   caret-color: var(--blue);
+}
+.panel input:focus {
+  border-color: var(--blue);
+}
+.panel > .note {
+  margin-top: 10px;
+}
+.hints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 22px;
+  margin-top: 14px;
+  color: var(--soft);
+  font-size: var(--small);
+}
+.hints kbd {
+  color: var(--ink);
+  margin-right: 7px;
+}
+.hints button {
+  position: relative;
+  transition: color 0.15s;
+}
+/* Words are small targets; let the space around them count. */
+.hints button::before {
+  content: "";
+  position: absolute;
+  inset: -9px -8px;
+}
+.hints button:not(:disabled):nth-child(2),
+.hints button:not(:disabled):nth-child(2) kbd {
+  color: var(--blue-ink);
+}
+.hints button:disabled {
+  cursor: default;
+}
+@media (hover: hover) {
+  .hints button:not(:disabled):hover {
+    color: var(--ink);
+  }
 }
 /* The blue caret shows where the typing goes. */
 :is(.panel, .chooser, .history) input:focus-visible {
@@ -510,11 +606,9 @@ textarea::placeholder {
   white-space: pre-wrap;
 }
 .thinking {
-  height: 1.75em;
-  display: flex;
-  align-items: center;
-}
-.thinking i {
+  display: inline-block;
+  vertical-align: middle;
+  margin-left: 10px;
   width: 28px;
   height: 3px;
   border-radius: 2px;
@@ -540,14 +634,25 @@ textarea::placeholder {
   font-size: var(--list);
   line-height: 1.55;
   animation: rise 0.25s var(--ease);
+  container-type: inline-size;
 }
 .card > div + div {
   margin-top: 14px;
 }
-.card .note {
-  margin-left: 14px;
+.card dt {
+  display: contents;
+}
+/* The example goes right below the word, however long the note is. */
+@container (min-width: 400.1px) {
+  .card .row-of-two {
+    grid-template-rows: auto 1fr;
+  }
+  .card .why {
+    grid-row: span 2;
+  }
 }
 .card dd {
+  grid-column: -2;
   color: var(--soft);
   font-size: var(--small);
 }
@@ -632,6 +737,9 @@ input.text::placeholder {
 .chooser li[aria-selected="true"] {
   border-color: var(--blue);
   background: linear-gradient(90deg, var(--wash), transparent 85%);
+}
+.chooser .note {
+  margin-left: 14px;
 }
 .chooser kbd {
   color: var(--soft);
@@ -992,6 +1100,11 @@ input.text::placeholder {
   }
 }
 @media (hover: none) {
+  /* A touch takes the choice at once. */
+  .hints > :not(:last-child),
+  .hints kbd {
+    display: none;
+  }
   .quiet,
   .row-tools {
     opacity: 1 !important;

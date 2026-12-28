@@ -1,8 +1,22 @@
-import { createEffect, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js";
+import {
+  batch,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Index,
+  on,
+  onCleanup,
+  onMount,
+  Show,
+  untrack,
+  type JSX,
+} from "solid-js";
 import {
   explain,
   otherWays,
   phraseOptions,
+  REASONS,
   REWRITES,
   rewrite,
   type Option,
@@ -13,29 +27,61 @@ import { synonyms } from "../lib/dictionary";
 import { canAssist, ENGINE_NAMES, isAbort, translateWith, usable, type EngineId } from "../lib/engines";
 import { direction, languageName, bcp47 } from "../lib/languages";
 import { settings } from "../lib/settings";
-import { counterpart, sentences, words, type Range } from "../lib/text";
+import { counterpart, pieces, sentences, words, type Range } from "../lib/text";
 import { addVersion, from, load, result, setResult, shared, source, to, versions } from "../lib/translator";
 import { editor, setPanel, setView } from "./state";
 import type { Preview } from "./Output";
 
-/** What can be chosen in the open panel. */
-type Choice = { label: string; note?: string; key?: string; preview?: Preview; run: () => void };
+/** What can be chosen in the open panel. One without `run` is still on its way and keeps its place. */
+type Choice = {
+  /** Why someone would choose it. */
+  label: string;
+  /** A detail of the label, such as the time it took. */
+  detail?: string;
+  text?: string;
+  /** Stands in for the text until it is there. */
+  ghost?: string;
+  /** The heading above it, for the choices that are not under the title of the panel. */
+  group?: string;
+  preview?: Preview;
+  run?: () => void;
+};
 
 const [choices, setChoices] = createSignal<Choice[]>([]);
 const [index, setIndex] = createSignal(-1);
+/** Someone who points at a choice sees it already; with the keys it may be off the page. */
+let byKey = false;
+
+/** What the choices would make of the text. */
+export const previews = () => choices().flatMap((c) => c.preview ?? []);
+
+/** Changes the list and keeps the mark on the same choice. */
+const put = (next: Choice[]) =>
+  untrack(() => {
+    const marked = choices()[index()];
+    batch(() => {
+      setChoices(next);
+      if (marked)
+        setIndex(
+          next.findIndex(
+            (c) => c.run && c.label === marked.label && c.text === marked.text && c.group === marked.group,
+          ),
+        );
+    });
+  });
 
 export function moveChoice(step: number): void {
-  const count = choices().length;
-  if (!count) return;
   // One place more than the choices: the text as it was.
-  setIndex((i) => ((i + 1 + step + count + 1) % (count + 1)) - 1);
+  const places = [-1, ...choices().flatMap((c, i) => (c.run ? i : []))];
+  byKey = true;
+  setIndex(places[(places.indexOf(index()) + step + places.length) % places.length]);
 }
 
 /** Takes the marked choice. False when none is marked. */
 export function pickChoice(): boolean {
-  const choice = choices()[index()];
-  choice?.run();
-  return !!choice;
+  const run = choices()[index()]?.run;
+  run?.();
+  return !!run;
 }
 
 type Look = (preview: Preview | undefined) => void;
@@ -50,32 +96,82 @@ function useChoices(look?: Look): AbortSignal {
   return controller.signal;
 }
 
-function Choices(props: { lang?: string }) {
+/** A row for each choice: why on the left, what on the right. Only the words that are not in `was` stand out. */
+function Choices(props: { lang?: string; was?: string }) {
+  const groups = createMemo(() => {
+    const out: { title?: string; start: number; items: Choice[] }[] = [];
+    choices().forEach((choice, i) => {
+      const last = out[out.length - 1];
+      if (last && last.title === choice.group) last.items.push(choice);
+      else out.push({ title: choice.group, start: i, items: [choice] });
+    });
+    return out;
+  });
   return (
-    <ul
-      role="listbox"
-      aria-label="Choices"
-      lang={props.lang && bcp47(props.lang)}
-      dir={props.lang ? direction(props.lang) : undefined}
-    >
-      <For each={choices()}>
-        {(choice, i) => (
-          <li
-            role="option"
-            aria-selected={index() === i()}
-            ref={(el) => createEffect(() => index() === i() && el.scrollIntoView({ block: "nearest" }))}
-            onClick={() => choice.run()}
-          >
-            {choice.label}
-            <Show when={choice.note}>
-              <span class="note" lang={bcp47(settings.notesLanguage)}>
-                {choice.note}
-              </span>
+    <div role="listbox" aria-label="Choices" aria-busy={choices().some((c) => !c.run)}>
+      <Index each={groups()}>
+        {(group) => (
+          <>
+            <Show when={group().title}>
+              <h3 aria-hidden="true">{group().title}</h3>
             </Show>
-          </li>
+            <ul role="group" aria-label={group().title} classList={{ "no-why": group().items.every((c) => !c.label) }}>
+              <Index each={group().items}>
+                {(choice, i) => {
+                  const at = () => group().start + i;
+                  return (
+                    <li
+                      class="row-of-two"
+                      role="option"
+                      aria-selected={index() === at()}
+                      aria-disabled={!choice().run}
+                      ref={(el) =>
+                        createEffect(() => index() === at() && byKey && el.scrollIntoView({ block: "nearest" }))
+                      }
+                      onPointerMove={(e) => {
+                        if (e.pointerType !== "mouse" || !choice().run) return;
+                        byKey = false;
+                        setIndex(at());
+                      }}
+                      onClick={() => choice().run?.()}
+                    >
+                      <span class="why">
+                        {choice().label}
+                        <Show when={choice().detail}>
+                          <small>{choice().detail}</small>
+                        </Show>
+                      </span>
+                      <Show
+                        when={choice().text}
+                        fallback={
+                          <span class="ghost" aria-hidden="true">
+                            {choice().ghost ?? "\u00a0"}
+                          </span>
+                        }
+                      >
+                        {(text) => (
+                          <span
+                            class="what"
+                            lang={props.lang && bcp47(props.lang)}
+                            dir={props.lang ? direction(props.lang) : undefined}
+                          >
+                            <Show when={props.was} fallback={text()}>
+                              {(was) => (
+                                <For each={pieces(was(), text())}>{(p) => (p.fresh ? <b>{p.text}</b> : p.text)}</For>
+                              )}
+                            </Show>
+                          </span>
+                        )}
+                      </Show>
+                    </li>
+                  );
+                }}
+              </Index>
+            </ul>
+          </>
         )}
-      </For>
-    </ul>
+      </Index>
+    </div>
   );
 }
 
@@ -109,25 +205,61 @@ function Wish(props: { placeholder: string; focus?: boolean; onSend: (text: stri
     />
   );
 }
+const HOW = "Or say how: “for a friend”";
 
-function Status(props: { busy: boolean; problem?: string; children?: JSX.Element }) {
+/** What every panel has: what it is, its content, and the keys that work in it. */
+function Panel(props: {
+  title: string;
+  busy: boolean;
+  problem?: string;
+  wide?: boolean;
+  /** Its choices are a word or two. */
+  short?: boolean;
+  /** What the arrows and Enter do, when there is something to choose. */
+  keys?: [string, string];
+  leave?: string;
+  children: JSX.Element;
+}) {
   return (
-    <>
-      <Show when={props.busy}>
-        <p class="thinking" role="status" aria-label="Working on it">
-          <i />
-        </p>
-      </Show>
+    <div class="panel" classList={{ wide: props.wide, short: props.short }}>
+      <h3>
+        {props.title}
+        <Show when={props.busy}>
+          <i class="thinking" role="status" aria-label="Working on it" />
+        </Show>
+      </h3>
+      {props.children}
       <Show when={props.problem}>
         <p class="note" role="alert">
           {props.problem}
         </p>
       </Show>
-      {props.children}
-    </>
+      <div class="hints">
+        <Show when={props.keys}>
+          {(keys) => (
+            <>
+              <span>
+                <kbd>↑↓</kbd>
+                {keys()[0]}
+              </span>
+              <button disabled={!choices()[index()]?.run} onClick={pickChoice}>
+                <kbd>↵</kbd>
+                {keys()[1]}
+              </button>
+            </>
+          )}
+        </Show>
+        <button onClick={() => setPanel(undefined)}>
+          <kbd>Esc</kbd>
+          {props.leave ?? "Close"}
+        </button>
+      </div>
+    </div>
   );
 }
 
+const TRY: [string, string] = ["Try", "Use it"];
+const KEEP = "Keep yours";
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const pairNow = () => ({ source: source(), from: from(), to: to() });
 
@@ -135,8 +267,9 @@ const pairNow = () => ({ source: source(), from: from(), to: to() });
 
 export function OptionsPanel(props: { range: Range; preview: Look; pick: (text: string) => void }) {
   const signal = useChoices(props.preview);
-  const [busy, setBusy] = createSignal(false);
+  const [busy, setBusy] = createSignal(true);
   const [problem, setProblem] = createSignal<string>();
+  const [title, setTitle] = createSignal("Say it another way");
   // eslint-disable-next-line solid/reactivity -- a panel belongs to one range; another range mounts another panel
   const range = props.range;
   const now = result()!;
@@ -147,9 +280,15 @@ export function OptionsPanel(props: { range: Range; preview: Look; pick: (text: 
   const sentence = { start: inside[0]?.start ?? 0, end: inside[inside.length - 1]?.end ?? now.text.length };
   const around = now.text.slice(sentence.start, sentence.end);
   const local = { start: range.start - sentence.start, end: range.end - sentence.start };
+  // A phrase can be shorter or more formal. For a word or two, what sets each one apart says more.
+  const few = words(said, now.to).length <= 2;
+  const reasons = canAssist() && !few ? REASONS : [];
 
   const toChoice = ({ text, note, full }: Option): Choice | undefined => {
-    const wording = text.trim();
+    // Sometimes the mark that ends the sentence comes along.
+    const next = around[local.end];
+    const trimmed = text.trim();
+    const wording = /[.,;:!?…。]/.test(next) && trimmed.endsWith(next) ? trimmed.slice(0, -1) : trimmed;
     if (!wording) return undefined;
     const trail = /\s*$/.exec(around)![0];
     const changed =
@@ -161,104 +300,156 @@ export function OptionsPanel(props: { range: Range; preview: Look; pick: (text: 
     const near = changed.indexOf(wording, Math.max(0, local.start - 12));
     const at = sentence.start + (near < 0 ? changed.indexOf(wording) : near);
     return {
-      label: wording,
-      note: note?.trim() || undefined,
+      label: note?.trim() ?? "",
+      text: wording,
       preview: { text: whole, pick: { start: at, end: at + wording.length } },
       run: () => props.pick(whole),
     };
   };
 
-  const quick: Option[] = [];
-  const add = (options: Option[], keep = true) => {
+  // At once and for free: how the other engines put it, and the dictionary.
+  const theirs = new Map<string, string[]>();
+  for (const [engine, version] of Object.entries(versions())) {
+    const wording = version.text !== now.text && counterpart(now.text, range, version.text);
+    if (wording && wording.length < Math.max(80, said.length * 2))
+      theirs.set(wording, [...(theirs.get(wording) ?? []), ENGINE_NAMES[engine as EngineId]]);
+  }
+  const engines = [...theirs].flatMap(([text, names]) => toChoice({ text, note: names.join(", ") }) ?? []);
+  const quick: Option[] =
+    words(now.source).length <= 2
+      ? (now.extra?.dictionary.slice(0, 6) ?? []).map((d) => ({ text: d.word, note: d.back.slice(0, 3).join(", ") }))
+      : [];
+
+  /** The rows never move: what is on its way has its place from the start, and the other engines go last. */
+  const show = (options: Option[], waiting: boolean, wish = "") => {
     const seen = new Set([said.toLowerCase()]);
-    const all = [...(keep ? quick : []), ...options].filter((o) => {
+    const found = options.filter((o) => {
       const key = o.text.trim().toLowerCase();
       return !seen.has(key) && seen.add(key);
     });
-    setChoices(all.flatMap((o) => toChoice(o) ?? []));
+    const rows =
+      reasons.length && !wish
+        ? reasons.flatMap((reason): Choice | Choice[] => {
+            const label = REWRITES[reason][0];
+            const option = found.find((o) => o.reason === reason);
+            return (option && toChoice({ ...option, note: label })) ?? (waiting ? { label, ghost: said } : []);
+          })
+        : found.flatMap((o) => toChoice(o) ?? []);
+    if (waiting && !(reasons.length && !wish)) while (rows.length < (wish ? 3 : 6)) rows.push({ label: "" });
+    const group = rows.length ? "From your other engines" : undefined;
+    put([...rows, ...(wish ? [] : engines.map((c) => ({ ...c, group })))]);
   };
 
-  // At once and for free: how the other engines put it, and the dictionary.
-  for (const [engine, version] of Object.entries(versions())) {
-    const wording = version.text !== now.text && counterpart(now.text, range, version.text);
-    if (wording && wording.length < 80) quick.push({ text: wording, note: ENGINE_NAMES[engine as EngineId] });
-  }
-  if (words(now.source).length <= 2)
-    for (const d of now.extra?.dictionary.slice(0, 6) ?? [])
-      quick.push({ text: d.word, note: d.back.slice(0, 3).join(", ") });
-  add([]);
-
+  let asking: AbortController | undefined;
+  onCleanup(() => asking?.abort());
   const ask = async (wish: string) => {
+    asking?.abort();
+    const mine = (asking = new AbortController());
+    const base = wish ? [] : quick;
+    let found: Option[] = [];
+    if (wish) setTitle(`“${wish}”`);
     setBusy(true);
     setProblem(undefined);
+    show(base, true, wish);
+    const got = (options: Option[]) => {
+      if (mine.signal.aborted) return;
+      found = options;
+      show([...base, ...options], true, wish);
+    };
     try {
-      await phraseOptions(pairNow(), around, local, wish, (o) => add(o, !wish), signal);
+      await phraseOptions(pairNow(), around, local, wish, reasons, got, mine.signal);
     } catch (e) {
       if (!isAbort(e)) setProblem(messageOf(e));
-    } finally {
-      setBusy(false);
     }
+    if (mine.signal.aborted) return;
+    setBusy(false);
+    show([...base, ...found], false, wish);
   };
 
+  const wordsOnly = !canAssist() && /\s/.test(said);
+  if (wordsOnly) setBusy(false);
+  show(quick, !wordsOnly);
   // Moving over words with the arrow keys should not send a request for each.
   const wait = setTimeout(async () => {
     if (canAssist()) return ask("");
-    if (/\s/.test(said)) return;
-    setBusy(true);
+    if (wordsOnly) return;
     const found = await synonyms(said, now.to);
     if (signal.aborted) return;
     setBusy(false);
-    add(found.map((text) => ({ text })));
+    show([...quick, ...found.map((text) => ({ text }))], false);
   }, 220);
   onCleanup(() => clearTimeout(wait));
 
   return (
-    <div class="panel">
-      <Choices lang={now.to} />
-      <Status busy={busy()} problem={problem()}>
-        <Show
-          when={canAssist()}
-          fallback={
-            <Show when={!busy()}>
-              <p class="note">
-                {choices().length
-                  ? "Add a Gemini key for more, in context. "
-                  : "Add a Gemini key to see other ways to say this. "}
-                <button onClick={() => setView("settings")}>Settings</button>
-              </p>
-            </Show>
-          }
-        >
-          <Wish placeholder="Or say how to change it" onSend={(wish) => void ask(wish)} />
-        </Show>
-      </Status>
-    </div>
+    <Panel
+      short={few}
+      title={title()}
+      busy={busy()}
+      problem={problem()}
+      keys={choices().length ? TRY : undefined}
+      leave={choices().length ? KEEP : undefined}
+    >
+      <Choices lang={now.to} was={said} />
+      <Show
+        when={canAssist()}
+        fallback={
+          <Show when={!busy()}>
+            <p class="note">
+              {choices().length
+                ? "Add a Gemini key for more, in context. "
+                : "Add a Gemini key to see other ways to say this. "}
+              <button onClick={() => setView("settings")}>Settings</button>
+            </p>
+          </Show>
+        }
+      >
+        <Wish placeholder={HOW} onSend={(wish) => void ask(wish)} />
+      </Show>
+    </Panel>
   );
 }
 
 // ---- Rewriting a whole text
 
+const WAYS = "Three versions";
+const HINTS: Record<Rewrite, string> = {
+  fix: "Spelling and grammar, nothing else",
+  natural: "As a native speaker would say it",
+  shorter: "Only what matters",
+  simpler: "Easy words, short sentences",
+  formal: "Polite, for work or for a stranger",
+  casual: "Relaxed, as to a friend",
+};
+
 export function RewritePanel(props: { on: "result" | "source"; preview: Look; pick: (text: string) => void }) {
   const signal = useChoices(props.preview);
+  const own = () => props.on === "source";
+  const start = () => (own() ? `Rewrite your text in ${languageName(from())}` : "Rewrite it");
   const [busy, setBusy] = createSignal(false);
   const [problem, setProblem] = createSignal<string>();
-  const own = () => props.on === "source";
+  const [title, setTitle] = createSignal(start());
+  /** There are wordings to compare, and not only ways to change the text. */
+  const [ways, setWays] = createSignal(false);
 
-  const work = async (task: () => Promise<unknown>) => {
+  const work = async (name: string, task: () => Promise<unknown>) => {
     setBusy(true);
+    setTitle(name);
     setProblem(undefined);
     setIndex(-1);
     try {
       await task();
     } catch (e) {
-      if (!isAbort(e)) setProblem(messageOf(e));
+      if (isAbort(e)) return;
+      setProblem(messageOf(e));
+      if (ways() && choices().length) setTitle(WAYS);
+      else menu();
     } finally {
       setBusy(false);
     }
   };
 
-  const change = (how: string) =>
-    work(async () => {
+  const change = (name: string, how: string) =>
+    work(name, async () => {
       const text = own() ? source() : result()!.text;
       const language = own() ? from() : to();
       const next = await rewrite(text, language, how, own() ? undefined : source(), { signal });
@@ -270,31 +461,54 @@ export function RewritePanel(props: { on: "result" | "source"; preview: Look; pi
     });
 
   const more = () =>
-    work(async () => {
-      setChoices([]);
-      const show = (options: Option[]) =>
-        setChoices(
-          options.map(({ text, note }) => ({ label: text, note, preview: { text }, run: () => props.pick(text) })),
-        );
-      await otherWays(pairNow(), result()!.text, show, signal);
+    work(WAYS, async () => {
+      setWays(true);
+      const ghost = result()!.text;
+      const show = (options: Option[], waiting = true) =>
+        put([
+          ...options.map(({ text, note }) => ({
+            label: note ?? "",
+            text,
+            preview: { text },
+            run: () => props.pick(text),
+          })),
+          ...Array.from({ length: waiting ? Math.max(0, 3 - options.length) : 0 }, () => ({ label: "", ghost })),
+        ]);
+      show([]);
+      let found: Option[] = [];
+      try {
+        await otherWays(pairNow(), ghost, (options) => show((found = options)), signal);
+      } finally {
+        if (!signal.aborted) show(found, false);
+      }
     });
 
   const kinds = (Object.keys(REWRITES) as Rewrite[]).filter((kind) => own() || kind !== "fix");
-  setChoices([
-    ...(own() ? [] : [{ label: "Three other ways", run: () => void more() }]),
-    ...kinds.map((kind) => ({ label: REWRITES[kind][0], run: () => void change(REWRITES[kind][1]) })),
-  ]);
+  const list = (): Choice[] => [
+    ...(own() ? [] : [{ label: WAYS, text: "Compare them and choose", run: () => void more() }]),
+    ...kinds.map((kind) => {
+      const [label, how] = REWRITES[kind];
+      return { label, text: HINTS[kind], run: () => void change(label, how) };
+    }),
+  ];
+  const menu = () => {
+    setWays(false);
+    setTitle(start());
+    put(list());
+  };
+  menu();
 
   return (
-    <div class="panel">
-      <Show when={own()}>
-        <p class="note">Your text in {languageName(from())}</p>
-      </Show>
-      <Choices />
-      <Status busy={busy()} problem={problem()}>
-        <Wish focus placeholder="Or say how, such as “for a ten-year-old”" onSend={(how) => void change(how)} />
-      </Status>
-    </div>
+    <Panel
+      title={title()}
+      busy={busy()}
+      problem={problem()}
+      keys={ways() ? TRY : ["Choose", "Rewrite"]}
+      leave={own() || ways() ? KEEP : undefined}
+    >
+      <Choices lang={ways() ? to() : undefined} was={ways() ? result()?.text : undefined} />
+      <Wish focus placeholder={HOW} onSend={(how) => void change(`“${how}”`, how)} />
+    </Panel>
   );
 }
 
@@ -306,26 +520,28 @@ export function ComparePanel(props: { preview: Look }) {
   const [waiting, setWaiting] = createSignal<EngineId[]>(engines.filter((id) => !versions()[id]));
   const [problems, setProblems] = createSignal<string[]>([]);
   const about = { source: source(), from: from(), to: to() };
+  const now = result()!;
 
   createEffect(() => {
     const said = versions();
-    setChoices(
-      engines.flatMap((engine) => {
+    const missing = waiting();
+    put(
+      engines.flatMap((engine): Choice | Choice[] => {
+        const label = ENGINE_NAMES[engine];
         const version = said[engine];
-        if (!version) return [];
+        if (!version) return missing.includes(engine) ? { label, ghost: now.text } : [];
         const run = () => {
           setPanel(undefined);
-          const now = result()!;
           setResult({ ...now, ...version, engine, before: now.text, state: "final", extra: undefined });
         };
-        return [
-          {
-            label: version.text,
-            note: `${ENGINE_NAMES[engine]} ${seconds(version.ms)}`,
-            preview: { text: version.text },
-            run,
-          },
-        ];
+        const used = now.engine === engine && now.text === version.text;
+        return {
+          label,
+          detail: `${seconds(version.ms)}${used ? ", in use" : ""}`,
+          text: version.text,
+          preview: { text: version.text },
+          run,
+        };
       }),
     );
   });
@@ -339,16 +555,21 @@ export function ComparePanel(props: { preview: Look }) {
   }
 
   return (
-    <div class="panel wide">
-      <Choices lang={to()} />
-      <Status busy={!!waiting().length} problem={problems().join(" ") || undefined}>
-        <Show when={engines.length < 2 && !waiting().length}>
-          <p class="note">
-            There is only one engine to compare. <button onClick={() => setView("settings")}>Add a key</button>
-          </p>
-        </Show>
-      </Status>
-    </div>
+    <Panel
+      wide
+      title="What each engine says"
+      busy={!!waiting().length}
+      problem={problems().join(" ") || undefined}
+      keys={TRY}
+      leave={KEEP}
+    >
+      <Choices lang={to()} was={now.text} />
+      <Show when={engines.length < 2 && !waiting().length}>
+        <p class="note">
+          There is only one engine to compare. <button onClick={() => setView("settings")}>Add a key</button>
+        </p>
+      </Show>
+    </Panel>
   );
 }
 
@@ -380,23 +601,23 @@ export function AskPanel() {
   void ask("");
 
   return (
-    <div class="panel wide talk" lang={bcp47(settings.notesLanguage)}>
-      <For each={turns()}>
-        {(turn) => (
-          <>
-            <Show when={turn.question}>
-              <p class="note">{turn.question}</p>
-            </Show>
-            <Show when={turn.answer}>
-              <p>{turn.answer}</p>
-            </Show>
-          </>
-        )}
-      </For>
-      <Status busy={busy() && !turns()[turns().length - 1]?.answer} problem={problem()}>
-        <Wish focus placeholder="Ask about this translation" onSend={(q) => void ask(q)} />
-      </Status>
-    </div>
+    <Panel wide title="Worth knowing" busy={busy()} problem={problem()}>
+      <div class="talk" lang={bcp47(settings.notesLanguage)}>
+        <For each={turns()}>
+          {(turn) => (
+            <>
+              <Show when={turn.question}>
+                <p class="note">{turn.question}</p>
+              </Show>
+              <Show when={turn.answer}>
+                <p>{turn.answer}</p>
+              </Show>
+            </>
+          )}
+        </For>
+      </div>
+      <Wish focus placeholder="Ask about this translation" onSend={(q) => void ask(q)} />
+    </Panel>
   );
 }
 
@@ -410,6 +631,7 @@ export function BackPanel() {
   // Another engine than the one that translated it is the better judge.
   const able = usable(now.to, now.from, "live");
   const engine = able.find((id) => id !== now.engine) ?? able[0];
+  const reader = engine && ` by ${engine === "device" ? "this device" : ENGINE_NAMES[engine]}`;
 
   onMount(async () => {
     if (!engine) return setProblem(`None of your engines translates back into ${languageName(now.from)}.`);
@@ -426,15 +648,10 @@ export function BackPanel() {
   });
 
   return (
-    <div class="panel wide">
+    <Panel wide title={`Read back${reader ?? ""}`} busy={!text() && !problem()} problem={problem()}>
       <p lang={bcp47(now.from)} dir={direction(now.from)}>
-        {text()}
+        {text() || "\u00a0"}
       </p>
-      <Status busy={!text() && !problem()} problem={problem()}>
-        <Show when={text()}>
-          <p class="note">Read back by {engine === "device" ? "this device" : ENGINE_NAMES[engine!]}</p>
-        </Show>
-      </Status>
-    </div>
+    </Panel>
   );
 }

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { counterpart, differences, isUrl, overDraft, sentences, snap, splitText, words } from "../src/lib/text";
+import { counterpart, differences, isUrl, overDraft, pieces, sentences, snap, splitText, words } from "../src/lib/text";
 
 const cut = (text: string, r: { start: number; end: number }) => text.slice(r.start, r.end);
 
@@ -30,6 +30,21 @@ test("differences finds the changed words on both sides", () => {
 test("differences marks added words", () => {
   const b = "one two three";
   expect(differences("one three", b).map((d) => cut(b, d.after))).toEqual(["two"]);
+});
+
+test("pieces keeps the whole text and marks what is new", () => {
+  const marked = (before: string, after: string) => {
+    const all = pieces(before, after);
+    expect(all.map((p) => p.text).join("")).toBe(after);
+    return all.filter((p) => p.fresh).map((p) => p.text);
+  };
+  expect(marked("draft posts regarding breaking news", "write posts about breaking news today")).toEqual([
+    "write",
+    "about",
+    "today",
+  ]);
+  expect(marked("write short posts", "write posts")).toEqual([]);
+  expect(marked("call", "ring")).toEqual(["ring"]);
 });
 
 test("counterpart gives the other engine's wording", () => {

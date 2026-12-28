@@ -9,15 +9,16 @@ import {
   waysPrompt,
   wordPrompt,
   type Pair,
+  type Rewrite,
   type Turn,
 } from "./prompts";
 import { settings } from "./settings";
 import type { Range } from "./text";
 
-export { REWRITES, type Rewrite, type Turn } from "./prompts";
+export { REASONS, REWRITES, type Rewrite, type Turn } from "./prompts";
 
 /** Another way to say something. `full` is the sentence around it, already adjusted. */
-export type Option = { text: string; note?: string; full?: string };
+export type Option = { text: string; note?: string; reason?: Rewrite; full?: string };
 
 async function streamList<T>(prompt: Prompt, onItems: (items: T[]) => void, signal?: AbortSignal): Promise<T[]> {
   let shown = 0;
@@ -34,15 +35,16 @@ async function streamList<T>(prompt: Prompt, onItems: (items: T[]) => void, sign
   return items;
 }
 
-/** Other ways to say one part of a translation. */
+/** Other ways to say one part of a translation. With `reasons`, one for each of them. */
 export const phraseOptions = (
   pair: Pair,
   sentence: string,
   part: Range,
   wish: string,
+  reasons: readonly Rewrite[],
   onItems: (items: Option[]) => void,
   signal: AbortSignal,
-) => streamList(phrasePrompt(pair, sentence, part, wish, settings), onItems, signal);
+) => streamList(phrasePrompt(pair, sentence, part, wish, settings, reasons), onItems, signal);
 
 /** Three versions of a whole text. */
 export const otherWays = (pair: Pair, current: string, onItems: (items: Option[]) => void, signal: AbortSignal) =>
